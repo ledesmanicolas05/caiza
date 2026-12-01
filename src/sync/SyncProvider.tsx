@@ -1,11 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { RealtimeChannel, Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import * as Linking from 'expo-linking';
+import { Alert, AppState } from 'react-native';
 import { useFinance, useFinanceActions } from '../context/FinanceContext';
 import { BACKUP_PREFIX, STORAGE_KEY } from '../data/storage';
 import type { PartnerId } from '../types';
 import { applyRemote, canonicalJson, diffForPush, ItemKind, itemKey, Snapshot, stateFromRemote, SyncItem } from './items';
+import { AUTH_PATH, parseAuthRedirect } from './authLink';
 import { supabase } from './supabase';
 
 /*
@@ -270,21 +272,55 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const sendCode = useCallback(async (email: string) => {
     if (!supabase) return;
-    const { error } = await supabase.auth.signInWithOtp({ email: email.trim().toLowerCase(), options: { shouldCreateUser: true } });
+    const { error } = await supabase.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      // The email's sign-in link opens the app back at caiza://auth (handled below).
+      options: { shouldCreateUser: true, emailRedirectTo: Linking.createURL(AUTH_PATH) },
+    });
     if (error) throw error;
   }, []);
 
-  const verifyCode = useCallback(async (email: string, code: string) => {
+  /** Returning user on a new phone: recover the household they already belong to. */
+  const recoverHousehold = useCallback(async () => {
     if (!supabase) return;
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
-    if (error) throw error;
-    // Returning user on a new phone: recover the household they already belong to.
     const { data: membership } = await supabase.from('household_members').select('household_id, partner_slot').maybeSingle();
     if (membership) {
       const { data: h } = await supabase.from('households').select('invite_code').eq('id', membership.household_id).single();
       await adoptHousehold(membership.household_id, membership.partner_slot as PartnerId, h?.invite_code ?? '');
     }
   }, [adoptHousehold]);
+
+  const verifyCode = useCallback(async (email: string, code: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
+    if (error) throw error;
+    await recoverHousehold();
+  }, [recoverHousehold]);
+
+  // ---- Sign in from the email link (caiza://auth#access_token=…) ----
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    const handle = async (url: string | null) => {
+      const result = parseAuthRedirect(url);
+      if (!result) return;
+      if (result.kind === 'error') {
+        Alert.alert('No pudimos conectarte', 'El link venció o ya se usó. Pedí uno nuevo desde Pareja → Ajustes.');
+        return;
+      }
+      const { error } = await client.auth.setSession({ access_token: result.accessToken, refresh_token: result.refreshToken });
+      if (error) {
+        Alert.alert('No pudimos conectarte', syncErrorMessage(error));
+        return;
+      }
+      await recoverHousehold().catch(() => {});
+    };
+    Linking.getInitialURL().then(handle).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => {
+      handle(url).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [recoverHousehold]);
 
   const createHousehold = useCallback(async () => {
     if (!supabase) return;

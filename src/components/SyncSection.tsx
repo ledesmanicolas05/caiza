@@ -120,7 +120,14 @@ export function SyncSection() {
                 onPress={() =>
                   Alert.alert('Cerrar sesión', 'Tus datos quedan en este teléfono, pero deja de sincronizar con tu pareja.', [
                     { text: 'Cancelar', style: 'cancel' },
-                    { text: 'Cerrar sesión', style: 'destructive', onPress: () => sync.signOut() },
+                    {
+                      text: 'Cerrar sesión',
+                      style: 'destructive',
+                      onPress: () => {
+                        setSheet((s) => ({ ...s, open: false }));
+                        sync.signOut();
+                      },
+                    },
                   ])
                 }
               />
@@ -131,7 +138,8 @@ export function SyncSection() {
 
       <ConnectSheet
         key={`connect-${sheet.session}`}
-        visible={sheet.open}
+        // Closes by itself once signed in (e.g. from the email link) or once in a household.
+        visible={sheet.open && sync.status === (sheet.step === 'join' ? 'noHousehold' : 'signedOut')}
         initialStep={sheet.step}
         onClose={() => setSheet((s) => ({ ...s, open: false }))}
       />
@@ -161,14 +169,14 @@ function ConnectSheet({ visible, initialStep, onClose }: { visible: boolean; ini
   };
 
   const validEmail = /^\S+@\S+\.\S+$/.test(email.trim());
-  const title = step === 'email' ? 'Conectá tu email' : step === 'code' ? 'Ingresá el código' : 'Unirme al hogar';
+  const title = step === 'email' ? 'Conectá tu email' : step === 'code' ? 'Revisá tu mail' : 'Unirme al hogar';
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title={title}>
       <View style={{ paddingHorizontal: spacing.xl, paddingBottom: spacing.lg }}>
         {step === 'email' && (
           <>
-            <Text style={type.small}>Te mandamos un código de 6 dígitos. No hace falta contraseña.</Text>
+            <Text style={type.small}>Te mandamos un mail para entrar. No hace falta contraseña.</Text>
             <FieldLabel>Email</FieldLabel>
             <TextInput
               value={email}
@@ -182,7 +190,7 @@ function ConnectSheet({ visible, initialStep, onClose }: { visible: boolean; ini
               accessibilityLabel="Email"
             />
             <PrimaryButton
-              label={busy ? 'Enviando…' : 'Enviarme el código'}
+              label={busy ? 'Enviando…' : 'Enviarme el mail'}
               tone="green"
               disabled={!validEmail || busy}
               style={styles.button}
@@ -198,7 +206,10 @@ function ConnectSheet({ visible, initialStep, onClose }: { visible: boolean; ini
 
         {step === 'code' && (
           <>
-            <Text style={type.small}>Lo mandamos a {email.trim()}. Revisá también spam.</Text>
+            <Text style={[type.small, { lineHeight: 19 }]}>
+              Lo mandamos a {email.trim()} (revisá también spam). Abrilo desde este celular y tocá el link: la app se abre y
+              quedás conectado. Si el mail trae un código de 6 dígitos, ingresalo acá.
+            </Text>
             <FieldLabel>Código</FieldLabel>
             <TextInput
               value={code}
