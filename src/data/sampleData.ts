@@ -1,6 +1,7 @@
 import type { AppState, Expense } from '../types';
 
-export const STATE_VERSION = 1;
+/** Bump together with a new entry in MIGRATIONS (src/data/storage.ts). */
+export const STATE_VERSION = 2;
 
 /** Builds realistic sample data with dates relative to "today" so it always looks fresh. */
 export function createSampleData(now = new Date()): AppState {
@@ -89,7 +90,7 @@ export function createSampleData(now = new Date()): AppState {
     ],
     incomes: [
       { id: 'i1', partnerId: 'p1', label: 'Sueldo', amount: 1850000, type: 'sueldo' },
-      { id: 'i2', partnerId: 'p1', label: 'Bono trimestral', amount: 150000, type: 'bono' },
+      { id: 'i2', partnerId: 'p1', label: 'Bono trimestral', amount: 150000, type: 'bono', month: `${y}-${String(m + 1).padStart(2, '0')}` },
       { id: 'i3', partnerId: 'p2', label: 'Sueldo', amount: 1420000, type: 'sueldo' },
       { id: 'i4', partnerId: 'p2', label: 'Freelance diseño', amount: 260000, type: 'extra' },
     ],

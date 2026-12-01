@@ -44,7 +44,11 @@ export type Migration = (state: Raw) => Raw;
  * Registered migrations, keyed by the version they upgrade FROM.
  * When the data model changes: bump STATE_VERSION and add `[old]: (s) => ({ ...s, version: old + 1, ... })`.
  */
-export const MIGRATIONS: Record<number, Migration> = {};
+export const MIGRATIONS: Record<number, Migration> = {
+  // v2 adds optional Expense.endDate and Income.month. Existing data keeps its meaning:
+  // no end date = still active, no month = recurring income.
+  1: (s) => ({ ...s, version: 2 }),
+};
 
 export type FailReason = 'corrupt' | 'newer' | 'invalid' | 'unreadable';
 
@@ -127,13 +131,18 @@ function normalizeIncome(v: unknown, fix: Repairs): Income | null {
     fix.count++;
     return null;
   }
-  return {
+  const income: Income = {
     id: v.id,
     partnerId: fix.pick(v.partnerId, PARTNER_IDS, 'p1'),
     label: str(v.label, 'Ingreso'),
     amount: v.amount,
     type: fix.pick(v.type, INCOME_TYPES, 'sueldo'),
   };
+  if (v.month !== undefined) {
+    if (typeof v.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v.month)) income.month = v.month;
+    else fix.count++;
+  }
+  return income;
 }
 
 function normalizeExpense(v: unknown, cardIds: Set<string>, fix: Repairs): Expense | null {
@@ -177,6 +186,10 @@ function normalizeExpense(v: unknown, cardIds: Set<string>, fix: Repairs): Expen
     fixed: fix.bool(v.fixed),
   };
   if (cardId) expense.cardId = cardId;
+  if (v.endDate !== undefined) {
+    if (expense.fixed && isDate(v.endDate)) expense.endDate = v.endDate;
+    else fix.count++;
+  }
   return expense;
 }
 

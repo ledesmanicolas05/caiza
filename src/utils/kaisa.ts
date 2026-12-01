@@ -22,7 +22,7 @@ const UTILIZATION_ALERT = 0.6;
 /** Kaisa reads the household numbers and decides what's "de más" and what's "de menos". */
 export function diagnose(state: AppState, today = new Date()): Diagnosis {
   const s = monthSummary(state, 'pareja', today);
-  const income = householdIncome(state);
+  const income = householdIncome(state, today);
   const hormiga = hormigaStats(state, 'pareja', today);
   const cards = allCardUsage(state, today);
   const insights: Insight[] = [];

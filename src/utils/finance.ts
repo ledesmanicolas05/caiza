@@ -4,6 +4,7 @@ import type {
   CreditCard,
   Expense,
   Goal,
+  Income,
   PartnerId,
   PaymentMethod,
   ViewMode,
@@ -12,24 +13,34 @@ import { daysInMonth, isSameDay, isSameMonth, monthIndex } from './format';
 
 // ---------- Income ----------
 
-export function partnerIncome(state: AppState, id: PartnerId): number {
-  return state.incomes.filter((i) => i.partnerId === id).reduce((s, i) => s + i.amount, 0);
+/** "YYYY-MM" key of the month containing `d` (local time). */
+export function monthKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-export function householdIncome(state: AppState): number {
-  return state.incomes.reduce((s, i) => s + i.amount, 0);
+/** Recurring incomes count every month; one-off incomes (with `month`) only in that month. */
+export function incomeAppliesTo(income: Income, ref = new Date()): boolean {
+  return income.month === undefined || income.month === monthKey(ref);
 }
 
-/** Each partner's share of household income, used by the "proporcional" split. */
-export function incomeRatio(state: AppState): Record<PartnerId, number> {
-  const total = householdIncome(state);
+export function partnerIncome(state: AppState, id: PartnerId, ref = new Date()): number {
+  return state.incomes.filter((i) => i.partnerId === id && incomeAppliesTo(i, ref)).reduce((s, i) => s + i.amount, 0);
+}
+
+export function householdIncome(state: AppState, ref = new Date()): number {
+  return state.incomes.filter((i) => incomeAppliesTo(i, ref)).reduce((s, i) => s + i.amount, 0);
+}
+
+/** Each partner's share of the month's household income, used by the "proporcional" split. */
+export function incomeRatio(state: AppState, ref = new Date()): Record<PartnerId, number> {
+  const total = householdIncome(state, ref);
   if (total <= 0) return { p1: 0.5, p2: 0.5 };
-  const p1 = partnerIncome(state, 'p1') / total;
+  const p1 = partnerIncome(state, 'p1', ref) / total;
   return { p1, p2: 1 - p1 };
 }
 
-export function viewIncome(state: AppState, view: ViewMode): number {
-  return view === 'pareja' ? householdIncome(state) : partnerIncome(state, view);
+export function viewIncome(state: AppState, view: ViewMode, ref = new Date()): number {
+  return view === 'pareja' ? householdIncome(state, ref) : partnerIncome(state, view, ref);
 }
 
 // ---------- Expense shares ----------
@@ -50,7 +61,7 @@ export function shareFactor(e: Expense, view: ViewMode, ratio: Record<PartnerId,
 /**
  * How much of an expense hits the budget of the month containing `ref`.
  * - Annual items are handled through the monthly reserve, not here.
- * - Fixed monthly items repeat every month from their start date.
+ * - Fixed monthly items repeat every month from their start date until their end date.
  * - Credit purchases in installments spread evenly across N months.
  */
 export function monthImpact(e: Expense, ref = new Date()): number {
@@ -58,12 +69,20 @@ export function monthImpact(e: Expense, ref = new Date()): number {
   const d = new Date(e.date);
   const em = monthIndex(d);
   const rm = monthIndex(ref);
-  if (e.fixed && e.horizon === 'mensual') return rm >= em ? e.amount : 0;
+  if (e.fixed && e.horizon === 'mensual') return isActiveFixed(e, ref) ? e.amount : 0;
   if (e.paymentMethod === 'credito' && e.installments > 1) {
     const diff = rm - em;
     return diff >= 0 && diff < e.installments ? e.amount / e.installments : 0;
   }
   return rm === em ? e.amount : 0;
+}
+
+/** A fixed monthly bill applies from its start month through its end month (if cancelled). */
+export function isActiveFixed(e: Expense, ref = new Date()): boolean {
+  if (!e.fixed) return false;
+  const rm = monthIndex(ref);
+  if (rm < monthIndex(new Date(e.date))) return false;
+  return !e.endDate || rm <= monthIndex(new Date(e.endDate));
 }
 
 export function isFuture(e: Expense, today = new Date()): boolean {
@@ -93,8 +112,8 @@ export interface MonthSummary {
 }
 
 export function monthSummary(state: AppState, view: ViewMode, ref = new Date()): MonthSummary {
-  const ratio = incomeRatio(state);
-  const income = viewIncome(state, view);
+  const ratio = incomeRatio(state, ref);
+  const income = viewIncome(state, view, ref);
   let variable = 0;
   let fixed = 0;
   const cat = new Map<CategoryId, number>();
@@ -157,7 +176,8 @@ export function installmentStatus(e: Expense, card: CreditCard, today = new Date
   const n = Math.max(1, e.installments);
   const per = e.amount / n;
   if (e.fixed) {
-    // A recurring subscription occupies one charge of the current cycle.
+    // A recurring subscription occupies one charge of the current cycle, until it is cancelled.
+    if (!isActiveFixed(e, today)) return { perInstallment: e.amount, paid: 1, remaining: 0, remainingAmount: 0 };
     return { perInstallment: e.amount, paid: 0, remaining: 1, remainingAmount: e.amount };
   }
   const d = new Date(e.date);
@@ -232,7 +252,7 @@ export interface HormigaStats {
 }
 
 export function hormigaStats(state: AppState, view: ViewMode, today = new Date()): HormigaStats {
-  const ratio = incomeRatio(state);
+  const ratio = incomeRatio(state, today);
   let todaySum = 0;
   let month = 0;
   let count = 0;
@@ -301,7 +321,8 @@ export interface MonthCalendar {
 
 /**
  * Spending per day of a month. Purchases count on the day they happened (full amount,
- * even in installments). Fixed monthly bills, when included, appear on their day every month.
+ * even in installments). Fixed monthly bills, when included, appear on their day every month
+ * while they are active.
  */
 export function monthCalendar(
   state: AppState,
@@ -311,9 +332,9 @@ export function monthCalendar(
   includeFixed: boolean,
   today = new Date(),
 ): MonthCalendar {
-  const ratio = incomeRatio(state);
-  const days = new Map<number, CalendarDay>();
   const ref = new Date(year, month, 1);
+  const ratio = incomeRatio(state, ref);
+  const days = new Map<number, CalendarDay>();
   const lastDay = daysInMonth(ref);
 
   const add = (day: number, expense: Expense) => {
@@ -329,7 +350,7 @@ export function monthCalendar(
   for (const e of state.expenses) {
     const d = new Date(e.date);
     if (e.fixed && e.horizon === 'mensual') {
-      if (!includeFixed || monthIndex(d) > monthIndex(ref)) continue;
+      if (!includeFixed || !isActiveFixed(e, ref)) continue;
       const day = Math.min(d.getDate(), lastDay);
       if (new Date(year, month, day).getTime() > today.getTime()) continue;
       add(day, e);

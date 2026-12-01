@@ -46,6 +46,8 @@ export interface Income {
   label: string;
   amount: number; // monthly amount
   type: IncomeType;
+  /** "YYYY-MM": one-off income for that month only. Absent = recurring every month. */
+  month?: string;
 }
 
 export interface Expense {
@@ -63,6 +65,8 @@ export interface Expense {
   isHormiga: boolean;
   /** Monthly recurring commitment (rent, subscriptions). Counts every month from its start date. */
   fixed: boolean;
+  /** Fixed bills only: last month it is charged (ISO date inside that month). Absent = still active. */
+  endDate?: string;
 }
 
 export interface CreditCard {
