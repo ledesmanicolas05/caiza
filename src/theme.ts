@@ -9,7 +9,7 @@ export const colors = {
   borderStrong: 'rgba(255,255,255,0.11)',
   text: '#FAFAFA',
   textDim: 'rgba(250,250,250,0.64)',
-  textMute: 'rgba(250,250,250,0.40)',
+  textMute: 'rgba(250,250,250,0.52)', // lowest alpha that still passes WCAG AA (see theme.test.ts)
   // One brand accent (mint-emerald) + semantic colors, all at similar brightness.
   green: '#34D399',
   greenBright: '#4ADE80',
