@@ -24,8 +24,16 @@ export function KaisaWidget() {
   const scoreColor = d.score >= 65 ? colors.green : d.score >= 45 ? colors.amber : colors.red;
 
   return (
-    <ScalePress onPress={() => openKaisa()} scaleTo={0.98} style={styles.card}>
+    // The card is a plain container: the summary and each prompt chip are separate,
+    // non-nested touch targets so a tap never triggers two actions.
+    <View style={styles.card}>
       <CardSheen accent={colors.green} />
+      <ScalePress
+        onPress={() => openKaisa()}
+        scaleTo={0.98}
+        accessibilityLabel={`Kaisa, salud financiera ${d.score} de 100. ${d.headline}`}
+        accessibilityHint="Abre el chat con Kaisa"
+      >
       <View style={styles.header}>
         <KaisaAvatar mood={d.mood} size={62} />
         <View style={{ flex: 1, marginLeft: spacing.md }}>
@@ -55,13 +63,14 @@ export function KaisaWidget() {
           </View>
         );
       })}
+      </ScalePress>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm, marginTop: spacing.md }}>
         {KAISA_PROMPTS.slice(0, 3).map((p) => (
           <Chip key={p} label={p} compact onPress={() => openKaisa(p)} />
         ))}
       </ScrollView>
-    </ScalePress>
+    </View>
   );
 }
 
