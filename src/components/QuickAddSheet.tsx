@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Bug } from 'lucide-react-native';
 import { useFinance } from '../context/FinanceContext';
+import { useMySlot } from '../sync/SyncProvider';
 import { colors, radius, spacing, type } from '../theme';
 import type { CategoryId, Expense, Horizon, PartnerId, PaymentMethod, SplitMode } from '../types';
 import { CATEGORIES, getCategory, INSTALLMENT_OPTIONS, PAYMENT_LABELS, SPLIT_LABELS } from '../utils/categories';
@@ -37,7 +38,9 @@ const HORMIGA_MAX = 15000;
 export function QuickAddSheet({ visible, onClose, editing }: Props) {
   const { state, saveExpense } = useFinance();
   const deleteWithUndo = useDeleteExpenseWithUndo();
-  const defaultPayer: PartnerId = state.viewMode === 'p2' ? 'p2' : 'p1';
+  const mySlot = useMySlot();
+  // A partner's own view wins; in the joint view, the phone's owner (once synced) pays by default.
+  const defaultPayer: PartnerId = state.viewMode === 'p1' || state.viewMode === 'p2' ? state.viewMode : (mySlot ?? 'p1');
 
   // The parent remounts this sheet (via `key`) on every open, so initial state comes straight from props.
   const [amountText, setAmountText] = useState(() => (editing ? formatAmountInput(String(Math.round(editing.amount))) : ''));

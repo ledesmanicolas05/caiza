@@ -54,6 +54,11 @@ export function useSync(): SyncApi {
   return ctx;
 }
 
+/** Which partner this phone belongs to once in a household; null offline-only or outside the provider. */
+export function useMySlot(): PartnerId | null {
+  return useContext(SyncContext)?.mySlot ?? null;
+}
+
 type Row = { kind: ItemKind; id: string; data: object; deleted: boolean; updated_at: string };
 
 const toItem = (r: Row): SyncItem => ({ kind: r.kind, id: r.id, data: r.data, deleted: r.deleted });
