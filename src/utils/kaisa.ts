@@ -74,6 +74,17 @@ export function diagnose(state: AppState, today = new Date()): Diagnosis {
     });
   }
 
+  // Spending more than what comes in is the most serious signal: weigh it heavily.
+  if (s.free < 0) {
+    score -= 25;
+    insights.push({
+      id: 'deficit',
+      kind: 'demas',
+      title: `Gastan ${formatMoney(Math.abs(s.free))} más de lo que entra`,
+      detail: 'Este mes las salidas superan los ingresos. Frenen gastos no esenciales y eviten cuotas nuevas hasta volver a positivo.',
+    });
+  }
+
   // ---- De menos ----
   if (s.income > 0 && s.savingsRate < 0.15) {
     score -= 12;
