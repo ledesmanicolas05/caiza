@@ -1,9 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { createSampleData, STATE_VERSION } from '../data/sampleData';
+import { Alert } from 'react-native';
+import { createSampleData } from '../data/sampleData';
+import { FailReason, loadState, saveState } from '../data/storage';
 import type { AppState, Contribution, CreditCard, Expense, Goal, Income, Partner, PartnerId, ViewMode } from '../types';
 
-const STORAGE_KEY = 'caiza:state:v1';
+const LOAD_MESSAGES: Record<FailReason, string> = {
+  newer:
+    'Tus datos se guardaron con una versión más nueva de Caiza. Hicimos una copia de seguridad y por ahora ves datos de ejemplo: actualizá la app para recuperarlos.',
+  corrupt:
+    'No pudimos leer tus datos guardados. Hicimos una copia de seguridad para no perderlos y arrancamos con datos de ejemplo.',
+  invalid:
+    'Tus datos guardados tienen un formato que no reconocemos. Hicimos una copia de seguridad para no perderlos y arrancamos con datos de ejemplo.',
+  unreadable:
+    'No pudimos acceder al almacenamiento del teléfono. Para no pisar tus datos, los cambios de esta sesión no se van a guardar. Cerrá y volvé a abrir la app.',
+};
 
 type Action =
   | { type: 'hydrate'; state: AppState }
@@ -73,11 +84,6 @@ function reducer(state: AppState, action: Action): AppState {
   }
 }
 
-function isValidState(value: unknown): value is AppState {
-  const v = value as AppState | null;
-  return !!v && v.version === STATE_VERSION && Array.isArray(v.expenses) && Array.isArray(v.partners) && v.partners.length === 2;
-}
-
 interface FinanceContextValue {
   state: AppState;
   ready: boolean;
@@ -102,28 +108,35 @@ const FinanceContext = createContext<FinanceContextValue | null>(null);
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => createSampleData());
   const [ready, setReady] = useState(false);
-  const hydrated = useRef(false);
+  /** Saving starts only after loading, and stays off if we couldn't safely back up unreadable data. */
+  const canSave = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
     (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (isValidState(parsed)) dispatch({ type: 'hydrate', state: parsed });
-        }
-      } catch {
-        // Corrupt storage: keep the sample data and overwrite on next save.
-      } finally {
-        hydrated.current = true;
-        setReady(true);
+      const result = await loadState(AsyncStorage);
+      if (cancelled) return;
+      if (result.status === 'ok') {
+        dispatch({ type: 'hydrate', state: result.state });
+        canSave.current = true;
+      } else if (result.status === 'empty') {
+        canSave.current = true;
+      } else {
+        // Overwriting is only safe once the unreadable data has a backup copy.
+        canSave.current = !!result.backupKey;
+        const reason: FailReason = result.backupKey ? result.reason : 'unreadable';
+        Alert.alert('Tus datos están a salvo', LOAD_MESSAGES[reason]);
       }
+      setReady(true);
     })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
-    if (!hydrated.current) return;
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state)).catch(() => {});
+    if (!canSave.current) return;
+    saveState(AsyncStorage, state).catch(() => {});
   }, [state]);
 
   const partner = useCallback((id: PartnerId) => state.partners.find((p) => p.id === id) ?? state.partners[0], [state.partners]);
