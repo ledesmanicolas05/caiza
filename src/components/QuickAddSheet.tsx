@@ -9,6 +9,7 @@ import { cardUsage } from '../utils/finance';
 import { formatAmountInput, formatMoney, MONTHS, parseAmount, uid } from '../utils/format';
 import { haptic } from '../utils/haptics';
 import { BottomSheet } from './BottomSheet';
+import { useDeleteExpenseWithUndo } from './Toast';
 import { Chip, FieldLabel, PrimaryButton, Segmented, Toggle } from './ui';
 
 /** "noviembre 2026" for an ISO date. */
@@ -34,7 +35,8 @@ const HORIZONS: { key: Horizon; label: string }[] = [
 const HORMIGA_MAX = 15000;
 
 export function QuickAddSheet({ visible, onClose, editing }: Props) {
-  const { state, saveExpense, deleteExpense } = useFinance();
+  const { state, saveExpense } = useFinance();
+  const deleteWithUndo = useDeleteExpenseWithUndo();
   const defaultPayer: PartnerId = state.viewMode === 'p2' ? 'p2' : 'p1';
 
   // The parent remounts this sheet (via `key`) on every open, so initial state comes straight from props.
@@ -107,17 +109,8 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
 
   const remove = () => {
     if (!editing) return;
-    Alert.alert('Eliminar gasto', `¿Borrar "${editing.description}"?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: 'Eliminar',
-        style: 'destructive',
-        onPress: () => {
-          deleteExpense(editing.id);
-          onClose();
-        },
-      },
-    ]);
+    onClose();
+    deleteWithUndo(editing);
   };
 
   const [p1, p2] = state.partners;

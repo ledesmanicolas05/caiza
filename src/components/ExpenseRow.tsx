@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Bug, Trash2 } from 'lucide-react-native';
 import { useFinance } from '../context/FinanceContext';
 import { colors, radius, spacing } from '../theme';
@@ -8,12 +8,14 @@ import { getCategory, PAYMENT_LABELS } from '../utils/categories';
 import { formatDateShort, formatMoney } from '../utils/format';
 import { haptic } from '../utils/haptics';
 import { CategoryIcon } from './CategoryIcon';
+import { useDeleteExpenseWithUndo } from './Toast';
 
 const ACTION_W = 84;
 
 /** Expense row: tap to edit, swipe left to reveal "Eliminar". */
 export function ExpenseRow({ expense, onPress, share = 1 }: { expense: Expense; onPress?: () => void; share?: number }) {
-  const { deleteExpense, partner, state } = useFinance();
+  const { partner, state } = useFinance();
+  const deleteWithUndo = useDeleteExpenseWithUndo();
   const x = useState(() => new Animated.Value(0))[0];
   const [isOpen, setIsOpen] = useState(false);
 
@@ -45,13 +47,8 @@ export function ExpenseRow({ expense, onPress, share = 1 }: { expense: Expense; 
     [isOpen, x],
   );
 
-  const confirmDelete = () => {
-    haptic.warning();
-    Alert.alert('Eliminar gasto', `¿Borrar "${expense.description}"? No se puede deshacer.`, [
-      { text: 'Cancelar', style: 'cancel', onPress: () => snap(0) },
-      { text: 'Eliminar', style: 'destructive', onPress: () => deleteExpense(expense.id) },
-    ]);
-  };
+  // Delete right away; the toast offers "Deshacer" instead of a blocking confirm dialog.
+  const confirmDelete = () => deleteWithUndo(expense);
 
   const meta = getCategory(expense.category);
   const payer = partner(expense.paidBy);
@@ -75,7 +72,7 @@ export function ExpenseRow({ expense, onPress, share = 1 }: { expense: Expense; 
           onLongPress={confirmDelete}
           accessibilityRole="button"
           accessibilityLabel={`${expense.description}, ${formatMoney(amount)}, ${meta.label}, ${formatDateShort(expense.date)}${expense.isHormiga ? ", gasto hormiga" : ""}`}
-          accessibilityHint="Tocá para editar. Mantené presionado para eliminar."
+          accessibilityHint="Tocá para editar. Mantené presionado para eliminar (podés deshacerlo)."
           accessibilityActions={[{ name: "delete", label: "Eliminar" }]}
           onAccessibilityAction={(e) => e.nativeEvent.actionName === "delete" && confirmDelete()}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.card2 }]}

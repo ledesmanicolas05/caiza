@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bug, CalendarRange, ChevronRight, CreditCard, Repeat, Sun } from 'lucide-react-native';
 import { usageColor } from '../components/CreditCardVisual';
+import { EmptyState } from '../components/EmptyState';
 import { ExpenseRow } from '../components/ExpenseRow';
 import { ContributionSheet, GoalCard, GoalFormSheet } from '../components/Goals';
 import { KaisaWidget } from '../components/KaisaWidget';
@@ -218,12 +219,29 @@ export function HomeScreen({
             onEdit={() => openGoalForm(g.id)}
           />
         ))}
-        {state.goals.length === 0 && <Text style={type.small}>Creen su primera meta: vacaciones, fondo de emergencia…</Text>}
+        {state.goals.length === 0 && (
+          <Surface>
+            <EmptyState
+              mood="saving"
+              title="Todavía no hay metas"
+              message="Ahorren juntos para algo: vacaciones, un fondo de emergencia, la mudanza…"
+              actionLabel="Crear la primera meta"
+              onAction={() => openGoalForm()}
+            />
+          </Surface>
+        )}
 
         {/* Recent activity */}
         <SectionHeader title="Últimos movimientos" action="Ver todos" onAction={() => onOpenMovements({ mode: 'lista' })} />
         <Surface style={{ padding: spacing.xs }}>
-          {recent.length === 0 && <Text style={[type.small, { padding: spacing.lg }]}>Todavía no hay movimientos.</Text>}
+          {recent.length === 0 && (
+            <EmptyState
+              title="Sin movimientos este mes"
+              message="Cargá el primer gasto con el botón + de abajo."
+              actionLabel="Registrar un gasto"
+              onAction={() => openQuickAdd()}
+            />
+          )}
           {recent.map((e) => (
             <ExpenseRow key={e.id} expense={e} share={shareFactor(e, view, ratio)} onPress={() => openQuickAdd(e)} />
           ))}

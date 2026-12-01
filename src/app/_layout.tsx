@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaisaAvatar } from '../components/KaisaAvatar';
 import { SheetsProvider } from '../components/SheetsHost';
+import { ToastProvider } from '../components/Toast';
 import { FinanceProvider, useFinance } from '../context/FinanceContext';
 import { colors, type } from '../theme';
 
@@ -32,11 +33,13 @@ export default function RootLayout() {
       <ThemeProvider value={theme}>
         <FinanceProvider>
           <StatusBar style="light" />
-          <SheetsProvider>
-            <View style={styles.root}>
-              <Slot />
-            </View>
-          </SheetsProvider>
+          <ToastProvider>
+            <SheetsProvider>
+              <View style={styles.root}>
+                <Slot />
+              </View>
+            </SheetsProvider>
+          </ToastProvider>
           <LoadingOverlay />
         </FinanceProvider>
       </ThemeProvider>
