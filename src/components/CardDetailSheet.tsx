@@ -4,7 +4,7 @@ import { useFinance } from '../context/FinanceContext';
 import { colors, radius, spacing, type } from '../theme';
 import { getCategory } from '../utils/categories';
 import { cardUsage } from '../utils/finance';
-import { formatDateShort, formatMoney, formatPercent } from '../utils/format';
+import { formatDateShort, formatMoney, formatPercent, MONTHS } from '../utils/format';
 import { BottomSheet } from './BottomSheet';
 import { CategoryIcon } from './CategoryIcon';
 import { usageColor } from './CreditCardVisual';
@@ -41,7 +41,7 @@ export function CardDetailSheet({
           </View>
           <ProgressBar value={usage.pct} color={usageColor(usage.pct)} height={10} />
           <Text style={[type.small, { marginTop: spacing.sm }]}>
-            {formatPercent(usage.pct)} de {formatMoney(card.limit)} · Próximo resumen aprox. {formatMoney(usage.nextStatement)}
+            {formatPercent(usage.pct)} de {formatMoney(card.limit)} · En {MONTHS[(new Date().getMonth() + 1) % 12]} pagás {formatMoney(usage.nextStatement)}
           </Text>
 
           <Segmented

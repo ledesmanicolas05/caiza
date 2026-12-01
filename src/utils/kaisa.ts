@@ -1,14 +1,16 @@
 import type { AppState, Insight, KaisaMood } from '../types';
 import { getCategory } from './categories';
 import {
+  addMonths,
   allCardUsage,
+  cardBills,
   goalSaved,
   hormigaStats,
   householdIncome,
   isFuture,
   monthSummary,
 } from './finance';
-import { formatMoney, formatPercent } from './format';
+import { formatMoney, formatPercent, MONTHS } from './format';
 
 export interface Diagnosis {
   mood: KaisaMood;
@@ -120,6 +122,20 @@ export function diagnose(state: AppState, today = new Date()): Diagnosis {
       title: 'Falta colchón para gastos anuales',
       detail: `Se vienen ${formatMoney(upcomingTotal)} en vencimientos anuales. Separen ${formatMoney(s.annualReserve)} por mes para que no los agarre de sorpresa.`,
     });
+  }
+
+  // Next month's card statements, paid from next month's income.
+  const nextMonth = addMonths(today, 1);
+  const nextBill = cardBills(state, nextMonth).total;
+  const nextIncome = householdIncome(state, nextMonth);
+  if (nextIncome > 0 && nextBill > nextIncome * 0.4) {
+    insights.push({
+      id: 'heavy-statement',
+      kind: 'demas',
+      title: `Resumen pesado en ${MONTHS[nextMonth.getMonth()]}`,
+      detail: `Entre todas las tarjetas se vienen ${formatMoney(nextBill)}, el ${formatPercent(nextBill / nextIncome)} del ingreso de ese mes. Frenen un poco con la tarjeta hasta el cierre.`,
+    });
+    score -= 10;
   }
 
   // ---- Bien ----
@@ -236,6 +252,13 @@ function answerCards(state: AppState): string {
           : 'está justo en el límite sano';
     return `• ${u.card.name}: ${formatPercent(u.pct)} usado, ${formatMoney(u.available)} disponible — ${state}.`;
   });
+  const next = addMonths(new Date(), 1);
+  const bills = cardBills(state, next);
+  parts.push(
+    bills.total > 0
+      ? `En ${MONTHS[next.getMonth()]} tienen que pagar ${formatMoney(bills.total)} de tarjetas: ${bills.bills.map((b) => `${b.card.name} ${formatMoney(b.amount)} (vence el ${b.dueDate.getDate()})`).join(', ')}.`
+      : `En ${MONTHS[next.getMonth()]} no tienen nada para pagar de tarjetas, por ahora.`,
+  );
   const monthlyRoom = Math.max(0, s.free * 0.3);
   // A purchase must fit both the budget (cuota) and the healthiest card's safe room.
   const bestCardRoom = Math.max(0, ...usages.map((u) => u.card.limit * UTILIZATION_ALERT - u.used));

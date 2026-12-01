@@ -9,8 +9,8 @@ import { useSheets } from '../context/SheetsContext';
 import { colors, DOCK_SPACE, radius, spacing, type } from '../theme';
 import type { PaymentMethod } from '../types';
 import { PAYMENT_LONG } from '../utils/categories';
-import { allCardUsage, monthSummary } from '../utils/finance';
-import { formatMoney, formatPercent } from '../utils/format';
+import { addMonths, allCardUsage, cardBills, monthSummary } from '../utils/finance';
+import { formatMoney, formatPercent, MONTHS, MONTHS_SHORT } from '../utils/format';
 
 const METHOD_ICON: Record<PaymentMethod, typeof CreditCard> = {
   credito: CreditCard,
@@ -29,6 +29,10 @@ export function CardsScreen({ onAddCard }: { onAddCard: () => void }) {
   const totalUsed = usages.reduce((a, u) => a + u.used, 0);
   const totalPct = totalLimit > 0 ? totalUsed / totalLimit : 0;
   const methodTotal = s.byMethod.credito + s.byMethod.debito + s.byMethod.efectivo;
+  const now = new Date();
+  const nextMonth = addMonths(now, 1);
+  const upcoming = useMemo(() => cardBills(state, addMonths(new Date(), 1)), [state]);
+  const current = useMemo(() => cardBills(state, new Date()), [state]);
 
   return (
     <ScrollView
@@ -41,6 +45,25 @@ export function CardsScreen({ onAddCard }: { onAddCard: () => void }) {
           <Plus size={20} color={colors.bg} strokeWidth={2.8} />
         </ScalePress>
       </View>
+
+      {usages.length > 0 && (
+        <Surface style={{ marginBottom: spacing.lg }} accent={colors.violet}>
+          <Text style={type.tiny}>A PAGAR EN {MONTHS[nextMonth.getMonth()].toUpperCase()}</Text>
+          <Text style={[styles.total, { marginVertical: spacing.sm }]}>{formatMoney(upcoming.total)}</Text>
+          {upcoming.bills.map((b) => (
+            <View key={b.card.id} style={styles.billRow}>
+              <Text style={type.small}>
+                {b.card.name} · vence el {b.dueDate.getDate()} {MONTHS_SHORT[b.dueDate.getMonth()]}
+              </Text>
+              <Text style={[type.small, styles.billAmount]}>{formatMoney(b.amount)}</Text>
+            </View>
+          ))}
+          {upcoming.bills.length === 0 && <Text style={type.small}>Por ahora no hay nada en el próximo resumen.</Text>}
+          <Text style={[type.small, { marginTop: spacing.sm, color: colors.textMute }]}>
+            Este mes ({MONTHS[now.getMonth()]}): {formatMoney(current.total)}. Lo que compren antes del cierre se suma a {MONTHS[nextMonth.getMonth()]}.
+          </Text>
+        </Surface>
+      )}
 
       {usages.length > 0 && (
         <Surface style={{ marginBottom: spacing.lg }}>
@@ -120,6 +143,8 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: colors.borderStrong,
   },
+  billRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+  billAmount: { color: colors.text, fontWeight: '700', fontVariant: ['tabular-nums'] },
   methodRow: { flexDirection: 'row', alignItems: 'center' },
   methodIcon: {
     width: 40,

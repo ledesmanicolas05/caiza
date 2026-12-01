@@ -224,24 +224,23 @@ export interface CardUsage {
   pct: number;
   items: CardUsageItem[];
   byCategory: CategoryTotal[];
-  nextStatement: number; // sum of the installments due next statement
+  nextStatement: number; // what this card bills next month (see cardBill)
 }
 
 export function cardUsage(state: AppState, card: CreditCard, today = new Date()): CardUsage {
   const items: CardUsageItem[] = [];
   const cat = new Map<CategoryId, number>();
   let used = 0;
-  let nextStatement = 0;
   for (const e of state.expenses) {
     if (e.paymentMethod !== 'credito' || e.cardId !== card.id || isFuture(e, today)) continue;
     const status = installmentStatus(e, card, today);
     if (status.remainingAmount <= 0.5) continue;
     items.push({ expense: e, status });
     used += status.remainingAmount;
-    nextStatement += status.perInstallment;
     cat.set(e.category, (cat.get(e.category) ?? 0) + status.remainingAmount);
   }
   items.sort((a, b) => b.status.remainingAmount - a.status.remainingAmount);
+  const nextStatement = cardBill(state, card, addMonths(today, 1)).amount;
   return {
     card,
     used,
@@ -253,6 +252,42 @@ export function cardUsage(state: AppState, card: CreditCard, today = new Date())
       .sort((a, b) => b.amount - a.amount),
     nextStatement,
   };
+}
+
+/** First day of the month `n` months after `d`. */
+export function addMonths(d: Date, n: number): Date {
+  return new Date(d.getFullYear(), d.getMonth() + n, 1);
+}
+
+export interface CardBill {
+  card: CreditCard;
+  amount: number; // whole statement, regardless of how the purchases are split
+  dueDate: Date;
+}
+
+/** What a card's statement charges in the month containing `ref`, and when it is due. */
+export function cardBill(state: AppState, card: CreditCard, ref = new Date()): CardBill {
+  let amount = 0;
+  for (const e of state.expenses) {
+    if (e.paymentMethod !== 'credito' || e.cardId !== card.id) continue;
+    amount += monthImpact(e, ref, card);
+  }
+  const dueDay = Math.min(card.dueDay, daysInMonth(ref));
+  return { card, amount, dueDate: new Date(ref.getFullYear(), ref.getMonth(), dueDay) };
+}
+
+export interface CardBills {
+  total: number;
+  bills: CardBill[]; // cards with something to pay, biggest first
+}
+
+/** Every card's statement for the month containing `ref`. */
+export function cardBills(state: AppState, ref = new Date()): CardBills {
+  const bills = state.cards
+    .map((c) => cardBill(state, c, ref))
+    .filter((b) => b.amount > 0.5)
+    .sort((a, b) => b.amount - a.amount);
+  return { total: bills.reduce((s, b) => s + b.amount, 0), bills };
 }
 
 export function allCardUsage(state: AppState, today = new Date()): CardUsage[] {

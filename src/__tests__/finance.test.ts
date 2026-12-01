@@ -1,5 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  cardBill,
+  cardBills,
   cardUsage,
   expensesForView,
   goalSaved,
@@ -102,6 +104,36 @@ describe('installmentStatus', () => {
   });
 });
 
+describe('cardBill', () => {
+  const other = { ...CARD, id: 'other', name: 'Master', dueDay: 31 };
+  const state = makeState({
+    cards: [CARD, other],
+    expenses: [
+      expense({ amount: 900, date: at(2026, 10, 12), paymentMethod: 'credito', cardId: 'visa' }), // December
+      expense({ amount: 600, date: at(2026, 10, 25), paymentMethod: 'credito', cardId: 'visa', installments: 3 }), // after closing: Jan–Mar
+      expense({ amount: 50, date: at(2025, 0, 1), paymentMethod: 'credito', cardId: 'visa', fixed: true, horizon: 'mensual' }), // every month
+      expense({ amount: 400, date: at(2026, 10, 2), paymentMethod: 'credito', cardId: 'other' }), // December
+      expense({ amount: 7000, date: at(2026, 10, 12), paymentMethod: 'debito' }),
+    ],
+  });
+
+  it('adds up what each statement charges in a month, with its due date', () => {
+    const dec = cardBill(state, CARD, new Date(2026, 11, 1));
+    expect(dec.amount).toBe(950);
+    expect(dec.dueDate).toEqual(new Date(2026, 11, CARD.dueDay));
+    expect(cardBill(state, CARD, new Date(2027, 0, 1)).amount).toBe(250);
+    // Due day clamps to short months.
+    expect(cardBill(state, other, new Date(2027, 1, 1)).dueDate).toEqual(new Date(2027, 1, 28));
+  });
+
+  it('totals every card, biggest first, skipping empty ones', () => {
+    const dec = cardBills(state, new Date(2026, 11, 1));
+    expect(dec.total).toBe(1350);
+    expect(dec.bills.map((b) => b.card.id)).toEqual(['visa', 'other']);
+    expect(cardBills(state, new Date(2027, 0, 1)).bills.map((b) => b.card.id)).toEqual(['visa']);
+  });
+});
+
 describe('cardUsage', () => {
   it('sums what still occupies the limit, ignoring other cards, debit and future items', () => {
     const state = makeState({
@@ -121,7 +153,7 @@ describe('cardUsage', () => {
     expect(u.items).toHaveLength(2);
     expect(u.items[0].expense.amount).toBe(900); // sorted by remaining amount
     expect(u.byCategory.map((c) => c.category)).toEqual(['super', 'tecnologia']);
-    expect(u.nextStatement).toBe(1000); // 900 + one 100 installment
+    expect(u.nextStatement).toBe(1000); // December bill: 900 + one 100 installment
   });
 
   it('never reports negative availability', () => {

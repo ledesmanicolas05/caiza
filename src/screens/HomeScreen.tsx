@@ -19,12 +19,14 @@ import {
   hormigaStats,
   incomeRatio,
   isFuture,
+  addMonths,
+  cardBills,
   cardLookup,
   monthImpact,
   monthSummary,
   shareFactor,
 } from '../utils/finance';
-import { formatCompact, formatMoney, formatPercent, isSameMonth, monthTitle } from '../utils/format';
+import { formatCompact, formatMoney, formatPercent, isSameMonth, MONTHS_SHORT, monthTitle } from '../utils/format';
 
 const BREAKDOWN_COLORS = { fixed: colors.violet, variable: colors.blue, reserve: colors.amber };
 
@@ -71,6 +73,8 @@ export function HomeScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state, view]);
 
+  const nextMonth = addMonths(now, 1);
+  const nextBill = useMemo(() => cardBills(state, addMonths(new Date(), 1)).total, [state]);
   const cardsUsed = cards.reduce((a, u) => a + u.used, 0);
   const cardsLimit = cards.reduce((a, u) => a + u.card.limit, 0);
   const cardsPct = cardsLimit > 0 ? cardsUsed / cardsLimit : 0;
@@ -173,6 +177,7 @@ export function HomeScreen({
               <ProgressBar value={cardsPct} color={usageColor(cardsPct)} height={5} />
             </View>
             <Text style={styles.tileSub}>Disponible {formatCompact(cardsLimit - cardsUsed)}</Text>
+            <Text style={styles.tileSub}>En {MONTHS_SHORT[nextMonth.getMonth()]} pagás {formatCompact(nextBill)}</Text>
           </ScalePress>
         </View>
         <Text style={styles.hormigaNote}>
