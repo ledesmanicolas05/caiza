@@ -12,7 +12,7 @@ export type ItemKind = 'partner' | 'income' | 'expense' | 'card' | 'goal' | 'con
 export interface SyncItem {
   kind: ItemKind;
   id: string;
-  data: Record<string, unknown>;
+  data: object;
   deleted: boolean;
 }
 
