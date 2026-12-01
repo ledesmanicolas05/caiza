@@ -1,0 +1,236 @@
+import { describe, expect, it } from '@jest/globals';
+import {
+  cardUsage,
+  expensesForView,
+  goalSaved,
+  hormigaStats,
+  incomeRatio,
+  installmentStatus,
+  monthCalendar,
+  monthImpact,
+  monthSummary,
+  shareFactor,
+} from '../utils/finance';
+import { at, CARD, expense, makeState, TODAY } from './fixtures';
+
+const NOV = new Date(2026, 10, 15);
+const DEC = new Date(2026, 11, 15);
+const OCT = new Date(2026, 9, 15);
+
+describe('income ratio and shares', () => {
+  const state = makeState();
+
+  it('computes each partner share of household income', () => {
+    expect(incomeRatio(state)).toEqual({ p1: 0.75, p2: 0.25 });
+  });
+
+  it('falls back to 50/50 without income', () => {
+    expect(incomeRatio(makeState({ incomes: [] }))).toEqual({ p1: 0.5, p2: 0.5 });
+  });
+
+  it('splits by mode', () => {
+    const ratio = incomeRatio(state);
+    expect(shareFactor(expense({ amount: 100, split: 'mitad' }), 'p2', ratio)).toBe(0.5);
+    expect(shareFactor(expense({ amount: 100, split: 'proporcional' }), 'p1', ratio)).toBe(0.75);
+    expect(shareFactor(expense({ amount: 100, split: 'individual', paidBy: 'p1' }), 'p1', ratio)).toBe(1);
+    expect(shareFactor(expense({ amount: 100, split: 'individual', paidBy: 'p1' }), 'p2', ratio)).toBe(0);
+    expect(shareFactor(expense({ amount: 100, split: 'individual' }), 'pareja', ratio)).toBe(1);
+  });
+});
+
+describe('monthImpact', () => {
+  it('counts a one-off purchase only in its month', () => {
+    const e = expense({ amount: 1000, date: at(2026, 10, 3) });
+    expect(monthImpact(e, NOV)).toBe(1000);
+    expect(monthImpact(e, DEC)).toBe(0);
+    expect(monthImpact(e, OCT)).toBe(0);
+  });
+
+  it('spreads credit installments across N months starting with the purchase month', () => {
+    const e = expense({ amount: 600, date: at(2026, 9, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6 });
+    expect(monthImpact(e, OCT)).toBe(100);
+    expect(monthImpact(e, NOV)).toBe(100);
+    expect(monthImpact(e, new Date(2027, 2, 1))).toBe(100); // 6th month
+    expect(monthImpact(e, new Date(2027, 3, 1))).toBe(0); // 7th month
+    expect(monthImpact(e, new Date(2026, 8, 1))).toBe(0); // before purchase
+  });
+
+  it('repeats fixed monthly bills every month from their start', () => {
+    const e = expense({ amount: 500, date: at(2026, 5, 1), horizon: 'mensual', fixed: true });
+    expect(monthImpact(e, NOV)).toBe(500);
+    expect(monthImpact(e, new Date(2027, 5, 1))).toBe(500);
+    expect(monthImpact(e, new Date(2026, 4, 1))).toBe(0);
+  });
+
+  it('never counts annual items directly (they go to the reserve)', () => {
+    expect(monthImpact(expense({ amount: 1200, horizon: 'anual' }), NOV)).toBe(0);
+  });
+});
+
+describe('installmentStatus', () => {
+  it('bills a purchase before the closing day in that cycle', () => {
+    // 10 Aug, closes 20 Aug → dues 5 Sep, 5 Oct, 5 Nov already passed on 15 Nov.
+    const e = expense({ amount: 600, date: at(2026, 7, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6 });
+    expect(installmentStatus(e, CARD, TODAY)).toEqual({ perInstallment: 100, paid: 3, remaining: 3, remainingAmount: 300 });
+  });
+
+  it('moves a purchase after the closing day to the next cycle', () => {
+    // 25 Aug, after closing → first due 5 Oct; 5 Oct + 5 Nov passed.
+    const e = expense({ amount: 600, date: at(2026, 7, 25), paymentMethod: 'credito', cardId: 'visa', installments: 6 });
+    expect(installmentStatus(e, CARD, TODAY).paid).toBe(2);
+  });
+
+  it('keeps a recent single payment fully occupying the limit', () => {
+    const e = expense({ amount: 900, date: at(2026, 10, 12), paymentMethod: 'credito', cardId: 'visa' });
+    expect(installmentStatus(e, CARD, TODAY).remainingAmount).toBe(900);
+  });
+
+  it('treats fixed card subscriptions as one current charge', () => {
+    const e = expense({ amount: 50, date: at(2025, 0, 1), paymentMethod: 'credito', cardId: 'visa', fixed: true, horizon: 'mensual' });
+    expect(installmentStatus(e, CARD, TODAY).remainingAmount).toBe(50);
+  });
+});
+
+describe('cardUsage', () => {
+  it('sums what still occupies the limit, ignoring other cards, debit and future items', () => {
+    const state = makeState({
+      expenses: [
+        expense({ amount: 600, date: at(2026, 7, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6, category: 'tecnologia' }), // 300 left
+        expense({ amount: 900, date: at(2026, 10, 12), paymentMethod: 'credito', cardId: 'visa', category: 'super' }), // 900
+        expense({ amount: 5000, date: at(2026, 10, 12), paymentMethod: 'credito', cardId: 'other' }),
+        expense({ amount: 7000, date: at(2026, 10, 12), paymentMethod: 'debito' }),
+        expense({ amount: 8000, date: at(2026, 11, 20), paymentMethod: 'credito', cardId: 'visa' }), // future
+        expense({ amount: 300, date: at(2026, 0, 10), paymentMethod: 'credito', cardId: 'visa', installments: 3 }), // fully paid
+      ],
+    });
+    const u = cardUsage(state, CARD, TODAY);
+    expect(u.used).toBe(1200);
+    expect(u.available).toBe(1_198_800);
+    expect(u.pct).toBeCloseTo(0.001);
+    expect(u.items).toHaveLength(2);
+    expect(u.items[0].expense.amount).toBe(900); // sorted by remaining amount
+    expect(u.byCategory.map((c) => c.category)).toEqual(['super', 'tecnologia']);
+    expect(u.nextStatement).toBe(1000); // 900 + one 100 installment
+  });
+
+  it('never reports negative availability', () => {
+    const state = makeState({
+      expenses: [expense({ amount: 2_000_000, date: at(2026, 10, 12), paymentMethod: 'credito', cardId: 'visa' })],
+    });
+    expect(cardUsage(state, CARD, TODAY).available).toBe(0);
+  });
+});
+
+describe('hormigaStats', () => {
+  it('adds today, month and a yearly projection from the daily average', () => {
+    const state = makeState({
+      expenses: [
+        expense({ amount: 1000, date: at(2026, 10, 15, 9), isHormiga: true }),
+        expense({ amount: 2000, date: at(2026, 10, 2), isHormiga: true, category: 'cafe' }),
+        expense({ amount: 9000, date: at(2026, 9, 30), isHormiga: true }), // last month
+        expense({ amount: 5000, date: at(2026, 10, 15), isHormiga: false }),
+      ],
+    });
+    const h = hormigaStats(state, 'pareja', TODAY);
+    expect(h.today).toBe(1000);
+    expect(h.month).toBe(3000);
+    expect(h.count).toBe(2);
+    expect(h.dailyAverage).toBe(200); // 3000 / 15 days
+    expect(h.yearProjection).toBe(73000);
+    expect(h.topCategory).toBe('cafe');
+  });
+
+  it('applies partner shares', () => {
+    const state = makeState({ expenses: [expense({ amount: 1000, date: at(2026, 10, 15), isHormiga: true, split: 'mitad' })] });
+    expect(hormigaStats(state, 'p2', TODAY).today).toBe(500);
+  });
+});
+
+describe('monthSummary', () => {
+  const state = makeState({
+    expenses: [
+      expense({ amount: 100_000, date: at(2026, 5, 1), horizon: 'mensual', fixed: true }), // fixed
+      expense({ amount: 60_000, date: at(2026, 9, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6 }), // 10k cuota from past purchase → fixed
+      expense({ amount: 20_000, date: at(2026, 10, 5) }), // variable
+      expense({ amount: 120_000, horizon: 'anual', date: at(2026, 2, 1) }), // reserve 10k
+    ],
+  });
+
+  it('splits fixed, variable and annual reserve and computes the free cash', () => {
+    const s = monthSummary(state, 'pareja', TODAY);
+    expect(s.income).toBe(400_000);
+    expect(s.fixed).toBe(110_000);
+    expect(s.variable).toBe(20_000);
+    expect(s.annualReserve).toBe(10_000);
+    expect(s.totalOut).toBe(140_000);
+    expect(s.free).toBe(260_000);
+    expect(s.savingsRate).toBeCloseTo(0.65);
+  });
+
+  it('projects variable spending to the end of the month', () => {
+    const s = monthSummary(state, 'pareja', TODAY);
+    expect(s.projectedSpend).toBe(40_000); // 20k in 15 of 30 days
+  });
+
+  it('shows only the partner share in individual views', () => {
+    expect(monthSummary(state, 'p1', TODAY).income).toBe(300_000);
+    expect(monthSummary(state, 'p1', TODAY).variable).toBe(10_000); // 50/50
+  });
+});
+
+describe('expensesForView', () => {
+  it('hides the other partner individual expenses and sorts newest first', () => {
+    const mine = expense({ amount: 1, paidBy: 'p1', split: 'individual', date: at(2026, 10, 1) });
+    const theirs = expense({ amount: 2, paidBy: 'p2', split: 'individual', date: at(2026, 10, 2) });
+    const shared = expense({ amount: 3, date: at(2026, 10, 3) });
+    const list = expensesForView(makeState({ expenses: [mine, theirs, shared] }), 'p1');
+    expect(list.map((e) => e.id)).toEqual([shared.id, mine.id]);
+  });
+});
+
+describe('goalSaved', () => {
+  it('sums contributions, optionally per partner', () => {
+    const goal = {
+      id: 'g',
+      name: 'Viaje',
+      emoji: '✈️',
+      target: 1000,
+      contributions: [
+        { id: 'a', partnerId: 'p1' as const, amount: 300, date: at(2026, 10, 1) },
+        { id: 'b', partnerId: 'p2' as const, amount: 200, date: at(2026, 10, 2) },
+      ],
+    };
+    expect(goalSaved(goal)).toBe(500);
+    expect(goalSaved(goal, 'p2')).toBe(200);
+  });
+});
+
+describe('monthCalendar', () => {
+  const state = makeState({
+    expenses: [
+      expense({ amount: 1000, date: at(2026, 10, 3) }),
+      expense({ amount: 4000, date: at(2026, 10, 3), isHormiga: true }),
+      expense({ amount: 2000, date: at(2026, 10, 9) }),
+      expense({ amount: 50_000, date: at(2026, 5, 1), horizon: 'mensual', fixed: true }),
+      expense({ amount: 9999, date: at(2026, 10, 20) }), // future
+    ],
+  });
+
+  it('groups spending per day and finds the most expensive day', () => {
+    const cal = monthCalendar(state, 'pareja', 2026, 10, false, TODAY);
+    expect(cal.days.get(3)?.total).toBe(5000);
+    expect(cal.days.get(3)?.hasHormiga).toBe(true);
+    expect(cal.days.get(9)?.total).toBe(2000);
+    expect(cal.days.has(20)).toBe(false);
+    expect(cal.total).toBe(7000);
+    expect(cal.activeDays).toBe(2);
+    expect(cal.topDay).toBe(3);
+    expect(cal.days.get(3)?.items[0].amount).toBe(4000); // biggest first
+  });
+
+  it('places fixed bills on their day only when included', () => {
+    const cal = monthCalendar(state, 'pareja', 2026, 10, true, TODAY);
+    expect(cal.days.get(1)?.total).toBe(50_000);
+    expect(cal.topDay).toBe(1);
+  });
+});
