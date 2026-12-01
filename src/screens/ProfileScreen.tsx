@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ChevronRight, RotateCcw } from 'lucide-react-native';
+import { ChevronRight, Fingerprint, RotateCcw } from 'lucide-react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { PartnerAvatar } from '../components/CategoryIcon';
 import { KaisaAvatar } from '../components/KaisaAvatar';
-import { CardSheen, FieldLabel, PrimaryButton, ScalePress, SectionHeader, Segmented, Surface } from '../components/ui';
+import { CardSheen, FieldLabel, PrimaryButton, ScalePress, SectionHeader, Segmented, Surface, Toggle } from '../components/ui';
+import { useAppLock } from '../context/AppLock';
 import { useFinance } from '../context/FinanceContext';
 import { colors, DOCK_SPACE, radius, spacing, type } from '../theme';
 import type { Income, IncomeType, PartnerId } from '../types';
@@ -29,6 +30,7 @@ function incomeFrequency(i: Income): string {
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const { state, resetSample } = useFinance();
+  const appLock = useAppLock();
   // `session` changes on every open so each sheet remounts with fresh form state.
   const [partnerForm, setPartnerForm] = useState<{ open: boolean; partnerId: PartnerId; session: number }>({ open: false, partnerId: 'p1', session: 0 });
   const [incomeForm, setIncomeForm] = useState<{ open: boolean; id?: string; partnerId: PartnerId; session: number }>({ open: false, partnerId: 'p1', session: 0 });
@@ -125,6 +127,29 @@ export function ProfileScreen() {
         })}
 
         <SectionHeader title="Ajustes" />
+        <View style={[styles.settingRow, { marginBottom: spacing.md }]}>
+          <CardSheen />
+          <View style={[styles.settingIcon, { backgroundColor: colors.greenSoft }]}>
+            <Fingerprint size={18} color={colors.green} />
+          </View>
+          <View style={{ flex: 1, marginLeft: spacing.md }}>
+            <Text style={type.body}>Bloquear con huella o PIN</Text>
+            <Text style={[type.small, { marginTop: 2 }]}>Al abrir la app y al volver después de 30 s</Text>
+          </View>
+          <Toggle
+            label="Bloquear con huella o PIN"
+            value={appLock.enabled}
+            onChange={async (on) => {
+              const final = await appLock.setEnabled(on);
+              if (on && !final) {
+                Alert.alert(
+                  'No se pudo activar',
+                  'Configurá una huella o un PIN de pantalla en el teléfono y confirmá cuando te lo pida.',
+                );
+              }
+            }}
+          />
+        </View>
         <ScalePress onPress={restore} style={styles.settingRow}>
           <CardSheen />
           <View style={styles.settingIcon}>

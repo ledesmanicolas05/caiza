@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KaisaAvatar } from '../components/KaisaAvatar';
 import { SheetsProvider } from '../components/SheetsHost';
 import { ToastProvider } from '../components/Toast';
+import { AppLockProvider } from '../context/AppLock';
 import { FinanceProvider, useFinance } from '../context/FinanceContext';
 import { colors, type } from '../theme';
 
@@ -31,6 +32,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider value={theme}>
+        <AppLockProvider>
         <FinanceProvider>
           <StatusBar style="light" />
           <ToastProvider>
@@ -42,6 +44,7 @@ export default function RootLayout() {
           </ToastProvider>
           <LoadingOverlay />
         </FinanceProvider>
+        </AppLockProvider>
       </ThemeProvider>
     </SafeAreaProvider>
   );
