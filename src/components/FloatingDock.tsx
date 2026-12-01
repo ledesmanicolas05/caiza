@@ -1,11 +1,12 @@
+import { TabTrigger } from 'expo-router/ui';
 import React, { useEffect, useState } from 'react';
+import type { GestureResponderEvent } from 'react-native';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 import { CreditCard, Plus, Search } from 'lucide-react-native';
 import { useFinance } from '../context/FinanceContext';
 import { colors, radius } from '../theme';
-import type { TabKey } from '../types';
 import { haptic } from '../utils/haptics';
 import { ScalePress } from './ui';
 
@@ -39,15 +40,19 @@ function CoupleAvatar() {
   );
 }
 
+/**
+ * One squircle of the dock. Inside a TabTrigger (asChild) it receives `isFocused` and
+ * `onPress` from Expo Router; the + button passes them itself.
+ */
 function DockButton({
-  active,
+  isFocused: active,
   onPress,
   children,
   primary,
   label,
 }: {
-  active?: boolean;
-  onPress: () => void;
+  isFocused?: boolean;
+  onPress?: (e: GestureResponderEvent) => void;
   children: React.ReactNode;
   primary?: boolean;
   label: string;
@@ -63,7 +68,11 @@ function DockButton({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected: !!active }}
-        onPress={onPress}
+        onPress={(e) => {
+          if (primary) haptic.medium();
+          else if (!active) haptic.tap();
+          onPress?.(e);
+        }}
         haptics={false}
         scaleTo={0.9}
         style={[styles.button, active && styles.buttonActive, primary && styles.buttonPrimary]}
@@ -75,20 +84,9 @@ function DockButton({
   );
 }
 
-export function FloatingDock({
-  active,
-  onChange,
-  onAdd,
-}: {
-  active: TabKey;
-  onChange: (tab: TabKey) => void;
-  onAdd: () => void;
-}) {
+/** Floating dock of squircles. Must render inside expo-router/ui `<Tabs>` (tab names from TabKey). */
+export function FloatingDock({ onAdd }: { onAdd: () => void }) {
   const insets = useSafeAreaInsets();
-  const go = (tab: TabKey) => {
-    haptic.tap();
-    onChange(tab);
-  };
   return (
     <View pointerEvents="box-none" style={[styles.container, { paddingBottom: Math.max(insets.bottom, 12) }]}>
       {/* Fade so scrolling content dissolves behind the dock instead of clashing with it */}
@@ -103,28 +101,29 @@ export function FloatingDock({
         <Rect width="100%" height="100%" fill="url(#dockFade)" />
       </Svg>
       <View style={styles.row} pointerEvents="box-none">
-        <DockButton label="Inicio" active={active === 'inicio'} onPress={() => go('inicio')}>
-          <SmileHomeIcon />
-        </DockButton>
-        <DockButton label="Movimientos" active={active === 'buscar'} onPress={() => go('buscar')}>
-          <Search size={27} color="#FFFFFF" strokeWidth={2.6} />
-        </DockButton>
-        <DockButton
-          label="Registrar gasto"
-          primary
-          onPress={() => {
-            haptic.medium();
-            onAdd();
-          }}
-        >
+        <TabTrigger name="inicio" asChild>
+          <DockButton label="Inicio">
+            <SmileHomeIcon />
+          </DockButton>
+        </TabTrigger>
+        <TabTrigger name="movimientos" asChild>
+          <DockButton label="Movimientos">
+            <Search size={27} color="#FFFFFF" strokeWidth={2.6} />
+          </DockButton>
+        </TabTrigger>
+        <DockButton label="Registrar gasto" primary onPress={onAdd}>
           <Plus size={28} color={colors.bg} strokeWidth={2.8} />
         </DockButton>
-        <DockButton label="Tarjetas" active={active === 'tarjetas'} onPress={() => go('tarjetas')}>
-          <CreditCard size={27} color="#FFFFFF" strokeWidth={2.3} />
-        </DockButton>
-        <DockButton label="Pareja" active={active === 'pareja'} onPress={() => go('pareja')}>
-          <CoupleAvatar />
-        </DockButton>
+        <TabTrigger name="tarjetas" asChild>
+          <DockButton label="Tarjetas">
+            <CreditCard size={27} color="#FFFFFF" strokeWidth={2.3} />
+          </DockButton>
+        </TabTrigger>
+        <TabTrigger name="pareja" asChild>
+          <DockButton label="Pareja">
+            <CoupleAvatar />
+          </DockButton>
+        </TabTrigger>
       </View>
     </View>
   );

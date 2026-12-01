@@ -114,7 +114,8 @@ export interface Insight {
 
 export type KaisaMood = 'neutral' | 'happy' | 'thoughtful' | 'alert' | 'panic' | 'saving';
 
-export type TabKey = 'inicio' | 'buscar' | 'tarjetas' | 'pareja';
+/** Tab names; each maps to a route in src/app/(tabs). */
+export type TabKey = 'inicio' | 'movimientos' | 'tarjetas' | 'pareja';
 
 /** Filters to pre-apply when jumping to the Movimientos screen from elsewhere. */
 export interface MovementsPreset {

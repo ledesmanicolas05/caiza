@@ -9,11 +9,12 @@ Este repo ya está creado e instalado. Si querés reproducirlo desde cero:
 ```bash
 npx create-expo-app@latest caiza --template blank-typescript
 cd caiza
-npx expo install react-native-svg @react-native-async-storage/async-storage react-native-safe-area-context expo-haptics
+npx expo install react-native-svg @react-native-async-storage/async-storage react-native-safe-area-context expo-haptics expo-router react-native-screens expo-linking expo-constants
 npm install lucide-react-native
+npx expo install jest-expo jest @types/jest @testing-library/react-native -- --save-dev
 ```
 
-Después copiá `App.tsx`, `app.json` y la carpeta `src/` de este proyecto.
+Después copiá `app.json`, `package.json` (`main: expo-router/entry` y la config de Jest) y la carpeta `src/` de este proyecto.
 
 ## Correrla en el teléfono (Expo Go)
 
@@ -27,14 +28,23 @@ Escaneá el QR con **Expo Go** (Android) o con la cámara (iOS). Todas las libre
 ## Estructura
 
 ```
-App.tsx                      # Shell: dock flotante, pantallas y bottom sheets
 src/
+  app/                       # Rutas (Expo Router)
+    _layout.tsx              # Providers, tema oscuro, sheets globales, splash de Kaisa
+    (tabs)/_layout.tsx       # Tabs headless + dock flotante
+    (tabs)/index.tsx         # Inicio
+    (tabs)/movimientos.tsx   # Lista y calendario (acepta ?mode=&horizon=&hormiga=1)
+    (tabs)/tarjetas.tsx
+    (tabs)/pareja.tsx
+  navigation.ts              # Hrefs de las tabs y params de Movimientos
   types/index.ts             # Modelo de datos
   theme.ts                   # Paleta, radios, tipografía
   data/sampleData.ts         # Datos de ejemplo (fechas relativas a hoy)
+  data/storage.ts            # Carga segura: migraciones, reparación y backups
   context/
     FinanceContext.tsx       # Estado global + persistencia en AsyncStorage
     SheetsContext.tsx        # Abrir sheets (registrar, Kaisa, tarjeta) desde cualquier pantalla
+    ScreenFocus.tsx          # Pausa animaciones en pantallas que no se ven
   utils/
     finance.ts               # Ingresos, impacto mensual, cuotas, límite ocupado, hormiga, balance
     kaisa.ts                 # Diagnóstico (de más / de menos) y respuestas del chat
@@ -42,8 +52,9 @@ src/
     categories.ts            # Categorías, íconos y etiquetas
     haptics.ts
   components/
-    FloatingDock.tsx         # Barra flotante de squircles (inicio, buscar, +, tarjetas, pareja)
-    KaisaAvatar.tsx          # Gata SVG con 3 humores (happy / thoughtful / alert) y parpadeo
+    FloatingDock.tsx         # Dock flotante de squircles (TabTriggers de Expo Router + botón +)
+    SheetsHost.tsx           # Provider que monta los bottom sheets globales
+    KaisaAvatar.tsx          # Kaisa en pixel art: 6 humores animados, cuerpo entero o badge
     KaisaWidget.tsx          # Tarjeta de Kaisa en Inicio
     KaisaSheet.tsx           # Chat con prompts rápidos
     QuickAddSheet.tsx        # Registrar/editar gasto en 5 segundos
@@ -53,9 +64,10 @@ src/
     Goals.tsx                # Metas en pareja, aportes y edición
     ExpenseRow.tsx           # Fila deslizable (swipe → Eliminar, tap → editar)
     BottomSheet.tsx, ui.tsx, ViewToggle.tsx, CategoryIcon.tsx
+  __tests__/                 # Jest (lógica, storage, provider y navegación)
   screens/
-    HomeScreen.tsx           # Libre del mes, Kaisa, hormiga, horizontes, tarjetas, metas, cuentas claras
-    SearchScreen.tsx         # Búsqueda en vivo + filtros
+    HomeScreen.tsx           # Disponible del mes, Kaisa, hormiga, tarjetas, horizontes, metas, últimos movimientos
+    SearchScreen.tsx         # Movimientos: búsqueda, filtros y calendario
     CardsScreen.tsx          # Tarjetas y medios de pago del mes
     ProfileScreen.tsx        # Perfiles, sueldos, restaurar datos de ejemplo
 ```
@@ -70,6 +82,7 @@ src/
 ## Scripts útiles
 
 ```bash
-npx tsc --noEmit   # typecheck
-npx expo lint      # lint
+npm test           # tests (Jest)
+npm run typecheck  # tsc --noEmit
+npm run lint       # expo lint
 ```

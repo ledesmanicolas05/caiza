@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useScreenFocused } from '../context/ScreenFocus';
 import type { KaisaMood } from '../types';
 
 /*
@@ -278,13 +279,16 @@ export function KaisaAvatar({
   variant?: 'full' | 'badge';
 }) {
   const [t, setT] = useState(0);
-  useEffect(() => (animated ? subscribe(setT) : undefined), [animated]);
+  // Only tick while the screen is visible: background tabs stay still (and save battery).
+  const focused = useScreenFocused();
+  const live = animated && focused;
+  useEffect(() => (live ? subscribe(setT) : undefined), [live]);
 
   const kind = variant ?? (size < 72 ? 'badge' : 'full');
   const frames = FRAMES[mood];
   const frame = frames[t % frames.length];
   // Blink for one tick roughly every 4 seconds (offset so it doesn't land on frame changes).
-  const blink = animated && BLINKS[mood] && t % 22 === 21;
+  const blink = live && BLINKS[mood] && t % 22 === 21;
 
   const runs = useMemo(() => {
     const { grid, extras } = renderFrame(frame, blink);
