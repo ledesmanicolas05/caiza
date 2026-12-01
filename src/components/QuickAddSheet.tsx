@@ -6,9 +6,10 @@ import { colors, radius, spacing, type } from '../theme';
 import type { CategoryId, Expense, Horizon, PartnerId, PaymentMethod, SplitMode } from '../types';
 import { CATEGORIES, getCategory, INSTALLMENT_OPTIONS, PAYMENT_LABELS, SPLIT_LABELS } from '../utils/categories';
 import { cardUsage } from '../utils/finance';
-import { formatAmountInput, formatMoney, MONTHS, parseAmount, uid } from '../utils/format';
+import { formatAmountInput, formatDateLong, formatMoney, isSameDay, MONTHS, parseAmount, uid } from '../utils/format';
 import { haptic } from '../utils/haptics';
 import { BottomSheet } from './BottomSheet';
+import { DatePicker } from './DatePicker';
 import { useDeleteExpenseWithUndo } from './Toast';
 import { Chip, FieldLabel, PrimaryButton, Segmented, Toggle } from './ui';
 
@@ -24,7 +25,6 @@ interface Props {
   editing?: Expense;
 }
 
-type DateChoice = 'hoy' | 'ayer' | 'original';
 
 const HORIZONS: { key: Horizon; label: string }[] = [
   { key: 'diario', label: 'Diario' },
@@ -54,9 +54,24 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
   const [hormigaChoice, setHormigaChoice] = useState<boolean | null>(editing ? editing.isHormiga : null);
   const [paidBy, setPaidBy] = useState<PartnerId>(editing?.paidBy ?? defaultPayer);
   const [split, setSplit] = useState<SplitMode>(editing?.split ?? 'mitad');
-  const [dateChoice, setDateChoice] = useState<DateChoice>(editing ? 'original' : 'hoy');
+  const [date, setDate] = useState(() => (editing ? new Date(editing.date) : new Date()));
+  const [showPicker, setShowPicker] = useState(false);
 
   const amount = parseAmount(amountText);
+
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  // Annual bills can be scheduled ahead (vencimientos); everything else happened already.
+  const maxDate =
+    horizon === 'anual'
+      ? new Date(today.getFullYear() + 1, today.getMonth(), today.getDate(), 23, 59)
+      : new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59);
+  const pickRelative = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    setDate(d);
+    setShowPicker(false);
+  };
 
   // Suggest "gasto hormiga" for small purchases in typical ant categories.
   const isHormiga = hormigaChoice ?? (getCategory(category).hormiga && (amount === 0 || amount <= HORMIGA_MAX));
@@ -79,19 +94,12 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
 
   const save = () => {
     if (!canSave) return;
-    let date: string;
-    if (dateChoice === 'original' && editing) date = editing.date;
-    else {
-      const d = new Date();
-      if (dateChoice === 'ayer') d.setDate(d.getDate() - 1);
-      date = d.toISOString();
-    }
     const expense: Expense = {
       id: editing?.id ?? uid(),
       amount,
       description: description.trim() || getCategory(category).label,
       category,
-      date,
+      date: date.toISOString(),
       horizon,
       paymentMethod: method,
       cardId: isCredit ? cardId : undefined,
@@ -290,10 +298,26 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
 
         <FieldLabel>Fecha</FieldLabel>
         <View style={styles.wrapRow}>
-          {editing && <Chip compact label="Original" selected={dateChoice === 'original'} onPress={() => setDateChoice('original')} />}
-          <Chip compact label="Hoy" selected={dateChoice === 'hoy'} onPress={() => setDateChoice('hoy')} />
-          <Chip compact label="Ayer" selected={dateChoice === 'ayer'} onPress={() => setDateChoice('ayer')} />
+          <Chip compact label="Hoy" selected={!showPicker && isSameDay(date, today)} onPress={() => pickRelative(0)} />
+          <Chip compact label="Ayer" selected={!showPicker && isSameDay(date, yesterday)} onPress={() => pickRelative(-1)} />
+          <Chip
+            compact
+            label="Otra fecha"
+            selected={showPicker || (!isSameDay(date, today) && !isSameDay(date, yesterday))}
+            onPress={() => setShowPicker((v) => !v)}
+          />
         </View>
+        <Text style={[type.small, { marginTop: spacing.sm, textTransform: 'capitalize' }]}>{formatDateLong(date.toISOString())}</Text>
+        {showPicker && (
+          <DatePicker
+            value={date}
+            maxDate={maxDate}
+            onChange={(d) => {
+              setDate(d);
+              setShowPicker(false);
+            }}
+          />
+        )}
 
         <PrimaryButton
           label={editing ? 'Guardar cambios' : amount > 0 ? `Guardar ${formatMoney(amount)}` : 'Guardar'}
