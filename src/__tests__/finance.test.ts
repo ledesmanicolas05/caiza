@@ -122,12 +122,13 @@ describe('cardUsage', () => {
 });
 
 describe('hormigaStats', () => {
-  it('adds today, month and a yearly projection from the daily average', () => {
+  it('adds today and month, and projects a year from the last 30 days', () => {
     const state = makeState({
       expenses: [
         expense({ amount: 1000, date: at(2026, 10, 15, 9), isHormiga: true }),
         expense({ amount: 2000, date: at(2026, 10, 2), isHormiga: true, category: 'cafe' }),
-        expense({ amount: 9000, date: at(2026, 9, 30), isHormiga: true }), // last month
+        expense({ amount: 9000, date: at(2026, 9, 30), isHormiga: true }), // last month, inside the 30-day window
+        expense({ amount: 500, date: at(2026, 8, 1), isHormiga: true }), // older: only proves there is history
         expense({ amount: 5000, date: at(2026, 10, 15), isHormiga: false }),
       ],
     });
@@ -135,9 +136,21 @@ describe('hormigaStats', () => {
     expect(h.today).toBe(1000);
     expect(h.month).toBe(3000);
     expect(h.count).toBe(2);
-    expect(h.dailyAverage).toBe(200); // 3000 / 15 days
-    expect(h.yearProjection).toBe(73000);
+    expect(h.dailyAverage).toBe(400); // 12.000 in the last 30 days
+    expect(h.yearProjection).toBe(146000);
     expect(h.topCategory).toBe('cafe');
+  });
+
+  it('does not explode at the start of a month with little history', () => {
+    // Only one coffee, yesterday: averaging over 2 days would project $182.500/year.
+    const state = makeState({ expenses: [expense({ amount: 1000, date: at(2026, 10, 1), isHormiga: true })] });
+    const h = hormigaStats(state, 'pareja', new Date(2026, 10, 2, 12));
+    expect(h.dailyAverage).toBeCloseTo(1000 / 7); // at least a week
+    expect(h.yearProjection).toBeCloseTo((1000 / 7) * 365);
+  });
+
+  it('projects zero without ant expenses', () => {
+    expect(hormigaStats(makeState(), 'pareja', TODAY).yearProjection).toBe(0);
   });
 
   it('applies partner shares', () => {

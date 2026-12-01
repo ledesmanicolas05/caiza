@@ -257,19 +257,29 @@ export function hormigaStats(state: AppState, view: ViewMode, today = new Date()
   let month = 0;
   let count = 0;
   const cat = new Map<CategoryId, number>();
+  // Rolling 30-day window ending today, so the projection doesn't jump at the start of each month.
+  const DAY = 86_400_000;
+  const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
+  const windowStart = endOfToday - 30 * DAY;
+  let windowSum = 0;
+  let firstSeen = Infinity;
   for (const e of state.expenses) {
     if (!e.isHormiga) continue;
     const d = new Date(e.date);
     const value = e.amount * shareFactor(e, view, ratio);
-    if (value <= 0) continue;
-    if (isSameMonth(d, today) && d.getTime() <= today.getTime() + 60_000) {
+    if (value <= 0 || d.getTime() >= endOfToday) continue;
+    firstSeen = Math.min(firstSeen, d.getTime());
+    if (d.getTime() >= windowStart) windowSum += value;
+    if (isSameMonth(d, today)) {
       month += value;
       count++;
       cat.set(e.category, (cat.get(e.category) ?? 0) + value);
       if (isSameDay(d, today)) todaySum += value;
     }
   }
-  const dailyAverage = month / Math.max(1, today.getDate());
+  // Average over the days of history we actually have (at least a week, at most 30).
+  const historyDays = Number.isFinite(firstSeen) ? Math.ceil((endOfToday - firstSeen) / DAY) : 30;
+  const dailyAverage = windowSum / Math.min(30, Math.max(7, historyDays));
   const top = [...cat.entries()].sort((a, b) => b[1] - a[1])[0];
   return {
     today: todaySum,

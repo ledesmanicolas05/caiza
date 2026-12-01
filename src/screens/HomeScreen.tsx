@@ -173,7 +173,7 @@ export function HomeScreen({
           </ScalePress>
         </View>
         <Text style={styles.hormigaNote}>
-          Sus gastos hormiga de este mes equivalen a <Text style={{ color: colors.amber, fontWeight: '700' }}>{formatMoney(hormiga.yearProjection)}</Text> al año.
+          Al ritmo de los últimos 30 días, sus gastos hormiga suman <Text style={{ color: colors.amber, fontWeight: '700' }}>{formatMoney(hormiga.yearProjection)}</Text> al año.
         </Text>
 
         {/* Horizons */}
