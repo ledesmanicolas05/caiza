@@ -10,11 +10,21 @@ import { useFinance } from '../context/FinanceContext';
 import { colors, DOCK_SPACE, radius, spacing, type } from '../theme';
 import type { Income, IncomeType, PartnerId } from '../types';
 import { PARTNER_AVATARS, PARTNER_COLORS } from '../utils/categories';
-import { householdIncome, incomeRatio, monthSummary, partnerIncome } from '../utils/finance';
-import { formatAmountInput, formatMoney, formatPercent, parseAmount, uid } from '../utils/format';
+import { householdIncome, incomeAppliesTo, incomeRatio, monthKey, monthSummary, partnerIncome } from '../utils/finance';
+import { formatAmountInput, formatMoney, formatPercent, MONTHS, parseAmount, uid } from '../utils/format';
 import { haptic } from '../utils/haptics';
 
 const INCOME_TYPE_LABEL: Record<IncomeType, string> = { sueldo: 'Sueldo', extra: 'Ingreso extra', bono: 'Bono' };
+
+/** 'YYYY-MM' → 'noviembre 2026'. */
+function monthName(key: string): string {
+  const [y, m] = key.split('-').map(Number);
+  return `${MONTHS[m - 1]} ${y}`;
+}
+
+function incomeFrequency(i: Income): string {
+  return i.month ? `Solo ${monthName(i.month)}` : 'Todos los meses';
+}
 
 export function ProfileScreen() {
   const insets = useSafeAreaInsets();
@@ -78,7 +88,9 @@ export function ProfileScreen() {
         </Surface>
 
         {state.partners.map((p) => {
-          const incomes = state.incomes.filter((i) => i.partnerId === p.id);
+          // Recurring incomes plus one-offs for this month or later; past one-offs only affect their month.
+          const thisMonth = monthKey(new Date());
+          const incomes = state.incomes.filter((i) => i.partnerId === p.id && (!i.month || i.month >= thisMonth));
           return (
             <View key={p.id}>
               <SectionHeader
@@ -97,9 +109,13 @@ export function ProfileScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={type.body}>{i.label}</Text>
-                      <Text style={[type.small, { marginTop: 2 }]}>{INCOME_TYPE_LABEL[i.type]}</Text>
+                      <Text style={[type.small, { marginTop: 2 }]}>
+                        {INCOME_TYPE_LABEL[i.type]} · {incomeFrequency(i)}
+                      </Text>
                     </View>
-                    <Text style={[type.body, { fontWeight: '700', marginRight: spacing.sm }]}>{formatMoney(i.amount)}</Text>
+                    <Text style={[type.body, { fontWeight: '700', marginRight: spacing.sm }, !incomeAppliesTo(i) && { color: colors.textMute }]}>
+                      {formatMoney(i.amount)}
+                    </Text>
                     <ChevronRight size={18} color={colors.textMute} />
                   </ScalePress>
                 ))}
@@ -217,6 +233,9 @@ function IncomeSheet({
   const [label, setLabel] = useState(editing?.label ?? '');
   const [amount, setAmount] = useState(() => (editing ? formatAmountInput(String(editing.amount)) : ''));
   const [kind, setKind] = useState<IncomeType>(editing?.type ?? 'sueldo');
+  /** One-off income for a single month (bonus, aguinaldo…) vs. recurring. */
+  const [oneOff, setOneOff] = useState(!!editing?.month);
+  const month = editing?.month ?? monthKey(new Date());
 
   const value = parseAmount(amount);
   const owner = partner(editing?.partnerId ?? partnerId);
@@ -242,7 +261,16 @@ function IncomeSheet({
           placeholderTextColor={colors.textMute}
           style={styles.input}
         />
-        <FieldLabel>Monto mensual</FieldLabel>
+        <FieldLabel>¿Cada cuánto?</FieldLabel>
+        <Segmented
+          options={[
+            { key: 'recurring', label: 'Todos los meses' },
+            { key: 'once', label: `Solo ${MONTHS[Number(month.split('-')[1]) - 1]}` },
+          ]}
+          value={oneOff ? 'once' : 'recurring'}
+          onChange={(k) => setOneOff(k === 'once')}
+        />
+        <FieldLabel>{oneOff ? 'Monto' : 'Monto mensual'}</FieldLabel>
         <TextInput
           value={amount}
           onChangeText={(t) => setAmount(formatAmountInput(t))}
@@ -265,6 +293,7 @@ function IncomeSheet({
               amount: value,
               type: kind,
             };
+            if (oneOff) income.month = month;
             saveIncome(income);
             haptic.success();
             onClose();

@@ -86,7 +86,7 @@ export function ExpenseRow({ expense, onPress, share = 1 }: { expense: Expense; 
             <Text numberOfLines={1} style={styles.meta}>
               {meta.label} · {method}
               {expense.installments > 1 ? ` · ${expense.installments} cuotas` : ''}
-              {expense.fixed ? ' · Fijo' : ''} · {payer.avatar} {formatDateShort(expense.date)}
+              {expense.fixed ? (expense.endDate ? ' · Fijo (de baja)' : ' · Fijo') : ''} · {payer.avatar} {formatDateShort(expense.date)}
             </Text>
           </View>
           <View style={{ alignItems: 'flex-end', marginLeft: spacing.sm }}>

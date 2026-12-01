@@ -6,10 +6,16 @@ import { colors, radius, spacing, type } from '../theme';
 import type { CategoryId, Expense, Horizon, PartnerId, PaymentMethod, SplitMode } from '../types';
 import { CATEGORIES, getCategory, INSTALLMENT_OPTIONS, PAYMENT_LABELS, SPLIT_LABELS } from '../utils/categories';
 import { cardUsage } from '../utils/finance';
-import { formatAmountInput, formatMoney, parseAmount, uid } from '../utils/format';
+import { formatAmountInput, formatMoney, MONTHS, parseAmount, uid } from '../utils/format';
 import { haptic } from '../utils/haptics';
 import { BottomSheet } from './BottomSheet';
 import { Chip, FieldLabel, PrimaryButton, Segmented, Toggle } from './ui';
+
+/** "noviembre 2026" for an ISO date. */
+function monthLabel(iso: string): string {
+  const d = new Date(iso);
+  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
 
 interface Props {
   visible: boolean;
@@ -40,6 +46,8 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
   const [installments, setInstallments] = useState(editing?.installments ?? 1);
   const [horizon, setHorizon] = useState<Horizon>(editing?.horizon ?? 'diario');
   const [fixed, setFixed] = useState(editing?.fixed ?? false);
+  /** Last month a fixed bill is charged; undefined while it's still active. */
+  const [endDate, setEndDate] = useState<string | undefined>(editing?.endDate);
   /** null = follow Kaisa's suggestion; boolean = the user decided. */
   const [hormigaChoice, setHormigaChoice] = useState<boolean | null>(editing ? editing.isHormiga : null);
   const [paidBy, setPaidBy] = useState<PartnerId>(editing?.paidBy ?? defaultPayer);
@@ -91,6 +99,7 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
       isHormiga,
       fixed: horizon === 'mensual' ? fixed : false,
     };
+    if (expense.fixed && endDate) expense.endDate = endDate;
     saveExpense(expense);
     haptic.success();
     onClose();
@@ -232,6 +241,36 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
               <Text style={[type.small, { marginTop: 2 }]}>Se repite todos los meses (alquiler, prepaga…)</Text>
             </View>
             <Toggle value={fixed} onChange={setFixed} />
+          </View>
+        )}
+        {horizon === 'mensual' && fixed && editing?.fixed && (
+          <View style={[styles.hormigaRow, { marginTop: spacing.sm }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={type.body}>{endDate ? 'Dado de baja' : 'Activo'}</Text>
+              <Text style={[type.small, { marginTop: 2 }]}>
+                {endDate ? `Último mes cobrado: ${monthLabel(endDate)}` : 'Se sigue cobrando todos los meses'}
+              </Text>
+            </View>
+            <Chip
+              compact
+              label={endDate ? 'Reactivar' : 'Dar de baja'}
+              tint={endDate ? colors.green : colors.red}
+              selected
+              onPress={() => {
+                if (endDate) {
+                  setEndDate(undefined);
+                  return;
+                }
+                Alert.alert(
+                  'Dar de baja',
+                  `"${editing.description}" deja de contar desde el mes que viene. ${monthLabel(new Date().toISOString())} queda como último mes y el historial se conserva.`,
+                  [
+                    { text: 'Cancelar', style: 'cancel' },
+                    { text: 'Dar de baja', style: 'destructive', onPress: () => setEndDate(new Date().toISOString()) },
+                  ],
+                );
+              }}
+            />
           </View>
         )}
         {horizon === 'anual' && amount > 0 && (
