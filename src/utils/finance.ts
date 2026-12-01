@@ -59,22 +59,40 @@ export function shareFactor(e: Expense, view: ViewMode, ratio: Record<PartnerId,
 }
 
 /**
+ * Month (see `monthIndex`) whose card statement pays the first installment of a credit purchase.
+ * A purchase up to the closing day goes into that month's statement, paid the next month;
+ * after the closing day it rolls into the following statement. Without a card, assume it
+ * closes at the end of the month.
+ */
+export function firstBillMonth(e: Expense, card?: CreditCard): number {
+  const d = new Date(e.date);
+  const afterClosing = card ? d.getDate() > card.closingDay : false;
+  return monthIndex(d) + 1 + (afterClosing ? 1 : 0);
+}
+
+/**
  * How much of an expense hits the budget of the month containing `ref`.
  * - Annual items are handled through the monthly reserve, not here.
  * - Fixed monthly items repeat every month from their start date until their end date.
- * - Credit purchases in installments spread evenly across N months.
+ * - Credit purchases count when the statement is paid (not when bought), spread across
+ *   their installments.
  */
-export function monthImpact(e: Expense, ref = new Date()): number {
+export function monthImpact(e: Expense, ref = new Date(), card?: CreditCard): number {
   if (e.horizon === 'anual') return 0;
-  const d = new Date(e.date);
-  const em = monthIndex(d);
   const rm = monthIndex(ref);
   if (e.fixed && e.horizon === 'mensual') return isActiveFixed(e, ref) ? e.amount : 0;
-  if (e.paymentMethod === 'credito' && e.installments > 1) {
-    const diff = rm - em;
-    return diff >= 0 && diff < e.installments ? e.amount / e.installments : 0;
+  if (e.paymentMethod === 'credito') {
+    const n = Math.max(1, e.installments);
+    const diff = rm - firstBillMonth(e, card);
+    return diff >= 0 && diff < n ? e.amount / n : 0;
   }
-  return rm === em ? e.amount : 0;
+  return rm === monthIndex(new Date(e.date)) ? e.amount : 0;
+}
+
+/** Card each expense was charged to, for `monthImpact`. */
+export function cardLookup(state: AppState): (e: Expense) => CreditCard | undefined {
+  const byId = new Map(state.cards.map((c) => [c.id, c]));
+  return (e) => (e.cardId ? byId.get(e.cardId) : undefined);
 }
 
 /** A fixed monthly bill applies from its start month through its end month (if cancelled). */
@@ -98,8 +116,8 @@ export interface CategoryTotal {
 
 export interface MonthSummary {
   income: number;
-  variable: number; // non-fixed spending this month (incl. new installments)
-  fixed: number; // fixed monthly bills + installments from past purchases
+  variable: number; // non-fixed spending paid this month (cash, debit)
+  fixed: number; // fixed monthly bills + card statements (purchases from earlier months)
   annualReserve: number; // monthly equivalent of annual bills
   totalOut: number;
   free: number;
@@ -119,8 +137,9 @@ export function monthSummary(state: AppState, view: ViewMode, ref = new Date()):
   const cat = new Map<CategoryId, number>();
   const byMethod: Record<PaymentMethod, number> = { credito: 0, debito: 0, efectivo: 0 };
 
+  const cardOf = cardLookup(state);
   for (const e of state.expenses) {
-    const impact = monthImpact(e, ref) * shareFactor(e, view, ratio);
+    const impact = monthImpact(e, ref, cardOf(e)) * shareFactor(e, view, ratio);
     if (impact <= 0) continue;
     const startedBefore = monthIndex(new Date(e.date)) < monthIndex(ref);
     if (e.fixed || startedBefore) fixed += impact;

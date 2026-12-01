@@ -46,13 +46,24 @@ describe('monthImpact', () => {
     expect(monthImpact(e, OCT)).toBe(0);
   });
 
-  it('spreads credit installments across N months starting with the purchase month', () => {
+  it('spreads credit installments across N months starting with the next statement', () => {
     const e = expense({ amount: 600, date: at(2026, 9, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6 });
-    expect(monthImpact(e, OCT)).toBe(100);
-    expect(monthImpact(e, NOV)).toBe(100);
-    expect(monthImpact(e, new Date(2027, 2, 1))).toBe(100); // 6th month
-    expect(monthImpact(e, new Date(2027, 3, 1))).toBe(0); // 7th month
-    expect(monthImpact(e, new Date(2026, 8, 1))).toBe(0); // before purchase
+    expect(monthImpact(e, OCT, CARD)).toBe(0); // bought in October, paid in November
+    expect(monthImpact(e, NOV, CARD)).toBe(100);
+    expect(monthImpact(e, new Date(2027, 3, 1), CARD)).toBe(100); // 6th month
+    expect(monthImpact(e, new Date(2027, 4, 1), CARD)).toBe(0); // 7th month
+  });
+
+  it('counts a one-payment card purchase in the month its statement is paid', () => {
+    const beforeClosing = expense({ amount: 900, date: at(2026, 11, 10), paymentMethod: 'credito', cardId: 'visa' });
+    expect(monthImpact(beforeClosing, DEC, CARD)).toBe(0);
+    expect(monthImpact(beforeClosing, new Date(2027, 0, 15), CARD)).toBe(900);
+    // After the closing day (20th) it goes into the next statement.
+    const afterClosing = expense({ amount: 900, date: at(2026, 11, 22), paymentMethod: 'credito', cardId: 'visa' });
+    expect(monthImpact(afterClosing, new Date(2027, 0, 15), CARD)).toBe(0);
+    expect(monthImpact(afterClosing, new Date(2027, 1, 15), CARD)).toBe(900);
+    // Unknown card: assume it is paid the following month.
+    expect(monthImpact(afterClosing, new Date(2027, 0, 15))).toBe(900);
   });
 
   it('repeats fixed monthly bills every month from their start', () => {
@@ -165,6 +176,7 @@ describe('monthSummary', () => {
       expense({ amount: 100_000, date: at(2026, 5, 1), horizon: 'mensual', fixed: true }), // fixed
       expense({ amount: 60_000, date: at(2026, 9, 10), paymentMethod: 'credito', cardId: 'visa', installments: 6 }), // 10k cuota from past purchase → fixed
       expense({ amount: 20_000, date: at(2026, 10, 5) }), // variable
+      expense({ amount: 50_000, date: at(2026, 10, 5), paymentMethod: 'credito', cardId: 'visa' }), // paid next month
       expense({ amount: 120_000, horizon: 'anual', date: at(2026, 2, 1) }), // reserve 10k
     ],
   });

@@ -67,8 +67,9 @@ export function buildOnboardingState(a: OnboardingAnswers, now = new Date()): Ap
     const base = { id: d.id, description: d.description.trim() || 'Deuda', category: 'otros' as const, horizon: 'mensual' as const };
     const common = { paidBy: 'p1' as const, split: 'individual' as const, isHormiga: false };
     if (d.cardId && cardIds.has(d.cardId)) {
-      // Back-date the purchase so exactly `remaining` installments are still ahead (this month included).
-      return { ...base, ...common, amount: d.monthly * total, date: firstOfMonth(now, -(total - remaining)), paymentMethod: 'credito', cardId: d.cardId, installments: total, fixed: false };
+      // Back-date the purchase so exactly `remaining` installments are still ahead (this month's
+      // statement included): a purchase on the 1st is paid the following month.
+      return { ...base, ...common, amount: d.monthly * total, date: firstOfMonth(now, -(total - remaining) - 1), paymentMethod: 'credito', cardId: d.cardId, installments: total, fixed: false };
     }
     // A loan: a fixed monthly payment that ends with its last installment.
     return { ...base, ...common, amount: d.monthly, date: firstOfMonth(now, 0), endDate: firstOfMonth(now, remaining - 1), paymentMethod: 'debito', installments: 1, fixed: true };

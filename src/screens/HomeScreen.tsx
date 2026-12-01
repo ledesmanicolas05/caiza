@@ -19,6 +19,7 @@ import {
   hormigaStats,
   incomeRatio,
   isFuture,
+  cardLookup,
   monthImpact,
   monthSummary,
   shareFactor,
@@ -58,11 +59,12 @@ export function HomeScreen({
   // Totals per time horizon, for the current view.
   const horizons = useMemo(() => {
     const totals: Record<Horizon, number> = { diario: 0, mensual: 0, anual: 0 };
+    const cardOf = cardLookup(state);
     for (const e of state.expenses) {
       const share = shareFactor(e, view, ratio);
       if (share <= 0) continue;
       if (e.horizon === 'anual') totals.anual += e.amount * share;
-      else if (e.horizon === 'mensual') totals.mensual += monthImpact(e, now) * share;
+      else if (e.horizon === 'mensual') totals.mensual += monthImpact(e, now, cardOf(e)) * share;
       else if (isSameMonth(new Date(e.date), now)) totals.diario += e.amount * share;
     }
     return totals;
