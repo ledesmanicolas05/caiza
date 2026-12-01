@@ -30,6 +30,20 @@
     "scheme": "caiza",
     "runtimeVersion": {
       "policy": "appVersion"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "6d0f7e15-4d04-4b4d-8f46-010ac70bbb08"
+      }
+    },
+    "owner": "surtix",
+    "updates": {
+      "url": "https://u.expo.dev/6d0f7e15-4d04-4b4d-8f46-010ac70bbb08"
     }
   }
 }
