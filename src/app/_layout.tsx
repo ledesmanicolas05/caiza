@@ -8,7 +8,8 @@ import { SheetsProvider } from '../components/SheetsHost';
 import { ToastProvider } from '../components/Toast';
 import { AppLockProvider } from '../context/AppLock';
 import { FinanceProvider, useFinance } from '../context/FinanceContext';
-import { SyncProvider } from '../sync/SyncProvider';
+import { OnboardingScreen } from '../screens/OnboardingScreen';
+import { SyncProvider, useSync } from '../sync/SyncProvider';
 import { colors, type } from '../theme';
 
 // Navigation surfaces use the app background instead of the default white/gray.
@@ -20,12 +21,29 @@ const theme = {
 /** Kaisa splash shown on top while saved data loads (the navigator still mounts underneath). */
 function LoadingOverlay() {
   const { ready } = useFinance();
-  if (ready) return null;
+  const sync = useSync();
+  if (ready && (sync.status === 'disabled' || sync.ready)) return null;
   return (
     <View style={[StyleSheet.absoluteFill, styles.splash]}>
       <KaisaAvatar mood="neutral" size={120} />
       <Text style={[type.small, { marginTop: 14 }]}>Kaisa está ordenando las cuentas…</Text>
     </View>
+  );
+}
+
+/** Until the account and household are set up, the welcome flow replaces the tabs. */
+function Gate() {
+  const sync = useSync();
+  // The navigator always mounts; the welcome flow covers it until it's done.
+  return (
+    <>
+      <Slot />
+      {sync.needsOnboarding && (
+        <View style={StyleSheet.absoluteFill}>
+          <OnboardingScreen />
+        </View>
+      )}
+    </>
   );
 }
 
@@ -40,12 +58,12 @@ export default function RootLayout() {
           <ToastProvider>
             <SheetsProvider>
               <View style={styles.root}>
-                <Slot />
+                <Gate />
               </View>
             </SheetsProvider>
           </ToastProvider>
+            <LoadingOverlay />
           </SyncProvider>
-          <LoadingOverlay />
         </FinanceProvider>
         </AppLockProvider>
       </ThemeProvider>

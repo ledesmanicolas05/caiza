@@ -224,6 +224,15 @@ function badgeRuns(size: number): Run[] {
   return gridRuns(g, 0, 0);
 }
 
+/** First frame of a mood as colored pixels (sprite coordinates; sparkles may fall outside). Used to render app icons. */
+export function kaisaStillPixels(mood: KaisaMood): { x: number; y: number; color: string }[] {
+  const { grid, extras } = renderFrame(FRAMES[mood][0], false);
+  const pixels: { x: number; y: number; color: string }[] = [];
+  grid.forEach((row, y) => row.forEach((c, x) => c !== '.' && pixels.push({ x, y, color: PALETTE[c] })));
+  extras.forEach((e) => pixels.push({ x: e.x, y: e.y, color: PALETTE[e.c] }));
+  return pixels;
+}
+
 const FULL_CANVAS = 32; // full body with room for sparkles around
 const BADGE_CANVAS = 30; // round head-only badge
 /** One path per color: adjacent pixels of a color fill as a single shape, so no hairline seams. */

@@ -5,9 +5,9 @@ import * as Linking from 'expo-linking';
 import { Alert, AppState } from 'react-native';
 import { useFinance, useFinanceActions } from '../context/FinanceContext';
 import { BACKUP_PREFIX, STORAGE_KEY } from '../data/storage';
-import type { PartnerId } from '../types';
+import type { AppState as FinanceState, PartnerId } from '../types';
 import { applyRemote, canonicalJson, diffForPush, ItemKind, itemKey, Snapshot, stateFromRemote, SyncItem } from './items';
-import { AUTH_PATH, parseAuthRedirect } from './authLink';
+import { parseAuthRedirect } from './authLink';
 import { supabase } from './supabase';
 
 /*
@@ -29,6 +29,8 @@ interface SyncMeta {
   inviteCode: string;
   snapshot: Snapshot;
   cursor: string | null; // latest server updated_at seen
+  /** False right after joining, until this partner fills in their profile. Absent = done. */
+  profileDone?: boolean;
 }
 
 interface SyncApi {
@@ -40,9 +42,15 @@ interface SyncApi {
   mySlot: PartnerId | null;
   memberCount: number;
   lastSyncedAt: Date | null;
-  sendCode: (email: string) => Promise<void>;
-  verifyCode: (email: string, code: string) => Promise<void>;
-  createHousehold: () => Promise<void>;
+  /** Session and sync state finished loading from the phone (avoids flashing the welcome screen). */
+  ready: boolean;
+  /** Signed out, without household, or joined but profile still to fill: show onboarding. */
+  needsOnboarding: boolean;
+  signUp: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  /** Creates the household, seeding it with `seed` (the onboarding answers) or the local data. */
+  createHousehold: (seed?: FinanceState) => Promise<void>;
+  finishProfile: () => Promise<void>;
   joinHousehold: (code: string) => Promise<void>;
   syncNow: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -71,6 +79,12 @@ export function syncErrorMessage(error: unknown): string {
   if (msg.includes('invalid_code')) return 'Ese código no existe. Revisalo y probá de nuevo.';
   if (msg.includes('household_full')) return 'Ese hogar ya tiene a sus dos integrantes.';
   if (msg.includes('already_in_household')) return 'Tu cuenta ya está en un hogar.';
+  if (msg.includes('confirm_required') || /email not confirmed/i.test(msg))
+    return 'La cuenta quedó creada pero falta confirmar el mail. Revisá tu correo.';
+  if (/invalid login credentials/i.test(msg)) return 'Mail o contraseña incorrectos.';
+  if (/already registered|already exists/i.test(msg)) return 'Ese mail ya tiene cuenta: entrá con "Ya tengo cuenta".';
+  if (/password/i.test(msg) && /(least|short|weak|characters)/i.test(msg)) return 'La contraseña tiene que tener al menos 6 caracteres.';
+  if (/invalid.*email|email.*invalid/i.test(msg)) return 'Ese mail no parece válido.';
   if (/token.*(expired|invalid)|otp/i.test(msg)) return 'El código no es válido o venció. Pedí uno nuevo.';
   if (/rate limit|too many/i.test(msg)) return 'Demasiados intentos. Esperá unos minutos y probá de nuevo.';
   if (/network|fetch/i.test(msg)) return 'Sin conexión. Revisá internet y probá de nuevo.';
@@ -81,6 +95,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const { state, ready } = useFinance();
   const { replaceData } = useFinanceActions();
   const [session, setSession] = useState<Session | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(!supabase);
   const [meta, setMeta] = useState<SyncMeta | null>(null);
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -113,7 +128,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {})
       .finally(() => setMetaLoaded(true));
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => {})
+      .finally(() => setAuthLoaded(true));
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
@@ -248,7 +267,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   // ---- Account & household ----
   /** Replaces local data with the household's (after a local backup) and starts syncing. */
-  const adoptHousehold = useCallback(async (id: string, slot: PartnerId, inviteCode: string) => {
+  const adoptHousehold = useCallback(async (id: string, slot: PartnerId, inviteCode: string, profileDone: boolean) => {
     if (!supabase) return;
     const current = await AsyncStorage.getItem(STORAGE_KEY);
     if (current) await AsyncStorage.setItem(`${BACKUP_PREFIX}${new Date().toISOString()}`, current);
@@ -267,18 +286,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const { state: next, snapshot } = stateFromRemote(stateRef.current, rows.map(toItem));
     stateRef.current = next;
     replaceData(next);
-    await saveMeta({ householdId: id, slot, inviteCode, snapshot, cursor: rows.length ? rows[rows.length - 1].updated_at : null });
+    await saveMeta({ householdId: id, slot, inviteCode, snapshot, cursor: rows.length ? rows[rows.length - 1].updated_at : null, profileDone });
   }, [replaceData, saveMeta]);
 
-  const sendCode = useCallback(async (email: string) => {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signInWithOtp({
-      email: email.trim().toLowerCase(),
-      // The email's sign-in link opens the app back at caiza://auth (handled below).
-      options: { shouldCreateUser: true, emailRedirectTo: Linking.createURL(AUTH_PATH) },
-    });
-    if (error) throw error;
-  }, []);
+  const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
   /** Returning user on a new phone: recover the household they already belong to. */
   const recoverHousehold = useCallback(async () => {
@@ -286,13 +297,21 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     const { data: membership } = await supabase.from('household_members').select('household_id, partner_slot').maybeSingle();
     if (membership) {
       const { data: h } = await supabase.from('households').select('invite_code').eq('id', membership.household_id).single();
-      await adoptHousehold(membership.household_id, membership.partner_slot as PartnerId, h?.invite_code ?? '');
+      await adoptHousehold(membership.household_id, membership.partner_slot as PartnerId, h?.invite_code ?? '', true);
     }
   }, [adoptHousehold]);
 
-  const verifyCode = useCallback(async (email: string, code: string) => {
+  const signUp = useCallback(async (email: string, password: string) => {
     if (!supabase) return;
-    const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
+    const { data, error } = await supabase.auth.signUp({ email: normalizeEmail(email), password });
+    if (error) throw error;
+    // With "Confirm email" on, Supabase creates the user but gives no session yet.
+    if (!data.session) throw new Error('confirm_required');
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signInWithPassword({ email: normalizeEmail(email), password });
     if (error) throw error;
     await recoverHousehold();
   }, [recoverHousehold]);
@@ -322,8 +341,15 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, [recoverHousehold]);
 
-  const createHousehold = useCallback(async () => {
+  const createHousehold = useCallback(async (seed?: FinanceState) => {
     if (!supabase) return;
+    if (seed) {
+      // Onboarding answers replace whatever was on the phone (e.g. sample data), after a backup.
+      const current = await AsyncStorage.getItem(STORAGE_KEY);
+      if (current) await AsyncStorage.setItem(`${BACKUP_PREFIX}${new Date().toISOString()}`, current);
+      stateRef.current = seed;
+      replaceData(seed);
+    }
     const { data, error } = await supabase.rpc('create_household', { p_name: 'Nuestro hogar' });
     if (error) throw error;
     const h = data as { id: string; invite_code: string };
@@ -332,14 +358,19 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     await push();
     setMemberCount(1);
     setLastSyncedAt(new Date());
-  }, [push, saveMeta]);
+  }, [push, replaceData, saveMeta]);
+
+  const finishProfile = useCallback(async () => {
+    const m = metaRef.current;
+    if (m) await saveMeta({ ...m, profileDone: true });
+  }, [saveMeta]);
 
   const joinHousehold = useCallback(async (code: string) => {
     if (!supabase) return;
     const { data, error } = await supabase.rpc('join_household', { p_code: code.trim().toUpperCase() });
     if (error) throw error;
     const h = data as { id: string; invite_code: string };
-    await adoptHousehold(h.id, 'p2', h.invite_code);
+    await adoptHousehold(h.id, 'p2', h.invite_code, false);
     setMemberCount(2);
     setLastSyncedAt(new Date());
   }, [adoptHousehold]);
@@ -365,6 +396,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
             ? 'offline'
             : 'synced';
 
+  const loaded = authLoaded && metaLoaded;
+  const needsOnboarding =
+    !!supabase && loaded && (status === 'signedOut' || status === 'noHousehold' || meta?.profileDone === false);
+
   const api = useMemo<SyncApi>(
     () => ({
       status,
@@ -374,14 +409,17 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       mySlot: meta?.slot ?? null,
       memberCount,
       lastSyncedAt,
-      sendCode,
-      verifyCode,
+      ready: loaded,
+      needsOnboarding,
+      signUp,
+      signIn,
       createHousehold,
+      finishProfile,
       joinHousehold,
       syncNow,
       signOut,
     }),
-    [status, session, householdId, meta, memberCount, lastSyncedAt, sendCode, verifyCode, createHousehold, joinHousehold, syncNow, signOut],
+    [status, session, householdId, meta, memberCount, lastSyncedAt, loaded, needsOnboarding, signUp, signIn, createHousehold, finishProfile, joinHousehold, syncNow, signOut],
   );
 
   return <SyncContext.Provider value={api}>{children}</SyncContext.Provider>;
