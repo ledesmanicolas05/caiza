@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFinance } from '../context/FinanceContext';
+import { useFinanceActions } from '../context/FinanceContext';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { colors, radius, spacing } from '../theme';
 import type { Expense } from '../types';
@@ -104,7 +104,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 /** Deletes an expense right away and offers "Deshacer" for a few seconds. */
 export function useDeleteExpenseWithUndo(): (expense: Expense) => void {
-  const { deleteExpense, saveExpense } = useFinance();
+  const { deleteExpense, saveExpense } = useFinanceActions();
   const { showToast } = useToast();
   return useCallback(
     (expense: Expense) => {

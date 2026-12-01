@@ -84,9 +84,8 @@ function reducer(state: AppState, action: Action): AppState {
   }
 }
 
-interface FinanceContextValue {
-  state: AppState;
-  ready: boolean;
+/** Everything that changes data. Stable for the app's lifetime (only wraps `dispatch`). */
+export interface FinanceActions {
   setView: (view: ViewMode) => void;
   saveExpense: (expense: Expense) => void;
   deleteExpense: (id: string) => void;
@@ -99,11 +98,17 @@ interface FinanceContextValue {
   deleteGoal: (id: string) => void;
   addContribution: (goalId: string, contribution: Contribution) => void;
   resetSample: () => void;
+}
+
+interface FinanceContextValue extends FinanceActions {
+  state: AppState;
+  ready: boolean;
   partnerName: (id: PartnerId) => string;
   partner: (id: PartnerId) => Partner;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
+const FinanceActionsContext = createContext<FinanceActions | null>(null);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, undefined, () => createSampleData());
@@ -141,10 +146,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const partner = useCallback((id: PartnerId) => state.partners.find((p) => p.id === id) ?? state.partners[0], [state.partners]);
 
-  const value = useMemo<FinanceContextValue>(
+  // `dispatch` never changes, so the actions object is created once.
+  const actions = useMemo<FinanceActions>(
     () => ({
-      state,
-      ready,
       setView: (view) => dispatch({ type: 'setView', view }),
       saveExpense: (expense) => dispatch({ type: 'upsertExpense', expense }),
       deleteExpense: (id) => dispatch({ type: 'deleteExpense', id }),
@@ -157,13 +161,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       deleteGoal: (id) => dispatch({ type: 'deleteGoal', id }),
       addContribution: (goalId, contribution) => dispatch({ type: 'addContribution', goalId, contribution }),
       resetSample: () => dispatch({ type: 'reset' }),
-      partnerName: (id) => partner(id).name,
-      partner,
     }),
-    [state, ready, partner],
+    [],
   );
 
-  return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>;
+  const value = useMemo<FinanceContextValue>(
+    () => ({ ...actions, state, ready, partnerName: (id) => partner(id).name, partner }),
+    [actions, state, ready, partner],
+  );
+
+  return (
+    <FinanceActionsContext.Provider value={actions}>
+      <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
+    </FinanceActionsContext.Provider>
+  );
+}
+
+/** Data-changing actions only: components using just this don't re-render when data changes. */
+export function useFinanceActions(): FinanceActions {
+  const ctx = useContext(FinanceActionsContext);
+  if (!ctx) throw new Error('useFinanceActions must be used inside FinanceProvider');
+  return ctx;
 }
 
 export function useFinance(): FinanceContextValue {
