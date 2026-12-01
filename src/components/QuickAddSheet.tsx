@@ -227,6 +227,7 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
             <Text style={[type.small, { marginTop: 2 }]}>Cafés, kiosco, envíos, propinas…</Text>
           </View>
           <Toggle
+            label="Gasto hormiga"
             value={isHormiga}
             onChange={setHormigaChoice}
           />
@@ -240,7 +241,7 @@ export function QuickAddSheet({ visible, onClose, editing }: Props) {
               <Text style={type.body}>Gasto fijo</Text>
               <Text style={[type.small, { marginTop: 2 }]}>Se repite todos los meses (alquiler, prepaga…)</Text>
             </View>
-            <Toggle value={fixed} onChange={setFixed} />
+            <Toggle value={fixed} onChange={setFixed} label="Gasto fijo" />
           </View>
         )}
         {horizon === 'mensual' && fixed && editing?.fixed && (

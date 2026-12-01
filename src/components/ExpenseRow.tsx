@@ -73,6 +73,11 @@ export function ExpenseRow({ expense, onPress, share = 1 }: { expense: Expense; 
             onPress?.();
           }}
           onLongPress={confirmDelete}
+          accessibilityRole="button"
+          accessibilityLabel={`${expense.description}, ${formatMoney(amount)}, ${meta.label}, ${formatDateShort(expense.date)}${expense.isHormiga ? ", gasto hormiga" : ""}`}
+          accessibilityHint="Tocá para editar. Mantené presionado para eliminar."
+          accessibilityActions={[{ name: "delete", label: "Eliminar" }]}
+          onAccessibilityAction={(e) => e.nativeEvent.actionName === "delete" && confirmDelete()}
           style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.card2 }]}
         >
           <CategoryIcon category={expense.category} />

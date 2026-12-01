@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useScreenFocused } from '../context/ScreenFocus';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import type { KaisaMood } from '../types';
 
 /*
@@ -281,7 +282,8 @@ export function KaisaAvatar({
   const [t, setT] = useState(0);
   // Only tick while the screen is visible: background tabs stay still (and save battery).
   const focused = useScreenFocused();
-  const live = animated && focused;
+  const reducedMotion = useReducedMotion();
+  const live = animated && focused && !reducedMotion;
   useEffect(() => (live ? subscribe(setT) : undefined), [live]);
 
   const kind = variant ?? (size < 72 ? 'badge' : 'full');

@@ -162,7 +162,7 @@ export function GoalFormSheet({ visible, goalId, onClose }: { visible: boolean; 
             <Text style={type.body}>Es el fondo de emergencia</Text>
             <Text style={[type.small, { marginTop: 2 }]}>Kaisa lo usa para medir su colchón</Text>
           </View>
-          <Toggle value={emergency} onChange={setEmergency} />
+          <Toggle value={emergency} onChange={setEmergency} label="Es el fondo de emergencia" />
         </View>
         <PrimaryButton
           label="Guardar meta"

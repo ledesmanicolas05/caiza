@@ -13,6 +13,7 @@ import {
 import { ChevronRight } from 'lucide-react-native';
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { colors, radius, spacing, type } from '../theme';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { haptic } from '../utils/haptics';
 
 // ---------- Surface ----------
@@ -90,7 +91,11 @@ export function ScalePress({
   ...rest
 }: PressableProps & { style?: StyleProp<ViewStyle>; scaleTo?: number; haptics?: boolean; children: React.ReactNode }) {
   const scale = useState(() => new Animated.Value(1))[0];
-  const to = (v: number) => Animated.spring(scale, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+  const reduced = useReducedMotion();
+  const to = (v: number) => {
+    if (reduced) return;
+    Animated.spring(scale, { toValue: v, useNativeDriver: true, speed: 40, bounciness: 6 }).start();
+  };
   // Layout props (flex, width, margins…) must live on the outer Pressable, otherwise
   // e.g. two cards with flex: 1 in a row don't share the width.
   const flat = StyleSheet.flatten(style) ?? {};
@@ -105,6 +110,7 @@ export function ScalePress({
   if (outer.flex !== undefined || outer.width !== undefined) inner.flexGrow = 1;
   return (
     <Pressable
+      accessibilityRole="button"
       {...rest}
       style={outer as ViewStyle}
       onPressIn={() => to(scaleTo)}
@@ -140,6 +146,10 @@ export function Chip({
   return (
     <ScalePress
       onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!selected }}
+      // Compact chips are ~32pt tall: extend the touch area to the 44pt minimum.
+      hitSlop={compact ? { top: 6, bottom: 6, left: 2, right: 2 } : 2}
       style={[
         styles.chip,
         compact && { paddingVertical: 7, paddingHorizontal: 12 },
@@ -176,16 +186,18 @@ export function Segmented<K extends string>({
   const [width, setWidth] = useState(0);
   const index = Math.max(0, options.findIndex((o) => o.key === value));
   const x = useState(() => new Animated.Value(index))[0];
+  const reduced = useReducedMotion();
 
   useEffect(() => {
-    Animated.spring(x, { toValue: index, useNativeDriver: true, speed: 18, bounciness: 7 }).start();
-  }, [index, x]);
+    if (reduced) x.setValue(index);
+    else Animated.spring(x, { toValue: index, useNativeDriver: true, speed: 18, bounciness: 7 }).start();
+  }, [index, x, reduced]);
 
   const segW = width > 0 ? (width - 8) / options.length : 0;
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
 
   return (
-    <View style={[styles.segmented, style]} onLayout={onLayout}>
+    <View style={[styles.segmented, style]} onLayout={onLayout} accessibilityRole="tablist">
       {segW > 0 && (
         <Animated.View
           style={[
@@ -197,6 +209,9 @@ export function Segmented<K extends string>({
       {options.map((o) => (
         <Pressable
           key={o.key}
+          accessibilityRole="tab"
+          accessibilityLabel={o.label}
+          accessibilityState={{ selected: o.key === value }}
           style={styles.segItem}
           onPress={() => {
             if (o.key !== value) haptic.tap();
@@ -227,11 +242,18 @@ export function ProgressBar({
 }) {
   const anim = useState(() => new Animated.Value(0))[0];
   const clamped = Math.max(0, Math.min(1, value || 0));
+  const reduced = useReducedMotion();
   useEffect(() => {
-    Animated.spring(anim, { toValue: clamped, useNativeDriver: false, speed: 10, bounciness: 2 }).start();
-  }, [clamped, anim]);
+    if (reduced) anim.setValue(clamped);
+    else Animated.spring(anim, { toValue: clamped, useNativeDriver: false, speed: 10, bounciness: 2 }).start();
+  }, [clamped, anim, reduced]);
   return (
-    <View style={{ height, borderRadius: height, backgroundColor: track, overflow: 'hidden' }}>
+    <View
+      style={{ height, borderRadius: height, backgroundColor: track, overflow: 'hidden' }}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped * 100) }}
+    >
       <Animated.View
         style={{
           height,
@@ -251,7 +273,7 @@ export function SectionHeader({ title, action, onAction }: { title: string; acti
     <View style={styles.sectionHeader}>
       <Text style={type.h2}>{title}</Text>
       {action ? (
-        <Pressable hitSlop={10} onPress={onAction} style={styles.sectionAction}>
+        <Pressable hitSlop={12} onPress={onAction} style={styles.sectionAction} accessibilityRole="button" accessibilityLabel={action}>
           <Text style={styles.sectionActionText}>{action}</Text>
           <ChevronRight size={14} color={colors.textDim} strokeWidth={2.4} />
         </Pressable>
@@ -288,6 +310,8 @@ export function PrimaryButton({
     <ScalePress
       onPress={disabled ? undefined : onPress}
       haptics={!disabled}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
       style={[styles.button, { backgroundColor: bg, opacity: disabled ? 0.4 : 1 }, style]}
     >
       <Text style={[styles.buttonText, { color: fg }]}>{label}</Text>
@@ -297,13 +321,29 @@ export function PrimaryButton({
 
 // ---------- Pill toggle (switch) ----------
 
-export function Toggle({ value, onChange, tint = colors.green }: { value: boolean; onChange: (v: boolean) => void; tint?: string }) {
+export function Toggle({
+  value,
+  onChange,
+  tint = colors.green,
+  label,
+}: {
+  value: boolean;
+  onChange: (v: boolean) => void;
+  tint?: string;
+  /** Spoken by screen readers, e.g. "Gasto hormiga". */
+  label?: string;
+}) {
   const anim = useState(() => new Animated.Value(value ? 1 : 0))[0];
+  const reduced = useReducedMotion();
   useEffect(() => {
-    Animated.spring(anim, { toValue: value ? 1 : 0, useNativeDriver: false, speed: 22, bounciness: 8 }).start();
-  }, [value, anim]);
+    if (reduced) anim.setValue(value ? 1 : 0);
+    else Animated.spring(anim, { toValue: value ? 1 : 0, useNativeDriver: false, speed: 22, bounciness: 8 }).start();
+  }, [value, anim, reduced]);
   return (
     <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
       hitSlop={8}
       onPress={() => {
         haptic.soft();
