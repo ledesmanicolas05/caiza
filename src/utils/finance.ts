@@ -1,0 +1,354 @@
+import type {
+  AppState,
+  CategoryId,
+  CreditCard,
+  Expense,
+  Goal,
+  PartnerId,
+  PaymentMethod,
+  ViewMode,
+} from '../types';
+import { daysInMonth, isSameDay, isSameMonth, monthIndex } from './format';
+
+// ---------- Income ----------
+
+export function partnerIncome(state: AppState, id: PartnerId): number {
+  return state.incomes.filter((i) => i.partnerId === id).reduce((s, i) => s + i.amount, 0);
+}
+
+export function householdIncome(state: AppState): number {
+  return state.incomes.reduce((s, i) => s + i.amount, 0);
+}
+
+/** Each partner's share of household income, used by the "proporcional" split. */
+export function incomeRatio(state: AppState): Record<PartnerId, number> {
+  const total = householdIncome(state);
+  if (total <= 0) return { p1: 0.5, p2: 0.5 };
+  const p1 = partnerIncome(state, 'p1') / total;
+  return { p1, p2: 1 - p1 };
+}
+
+export function viewIncome(state: AppState, view: ViewMode): number {
+  return view === 'pareja' ? householdIncome(state) : partnerIncome(state, view);
+}
+
+// ---------- Expense shares ----------
+
+/** Fraction of an expense that belongs to the given view. */
+export function shareFactor(e: Expense, view: ViewMode, ratio: Record<PartnerId, number>): number {
+  if (view === 'pareja') return 1;
+  switch (e.split) {
+    case 'mitad':
+      return 0.5;
+    case 'proporcional':
+      return ratio[view];
+    case 'individual':
+      return e.paidBy === view ? 1 : 0;
+  }
+}
+
+/**
+ * How much of an expense hits the budget of the month containing `ref`.
+ * - Annual items are handled through the monthly reserve, not here.
+ * - Fixed monthly items repeat every month from their start date.
+ * - Credit purchases in installments spread evenly across N months.
+ */
+export function monthImpact(e: Expense, ref = new Date()): number {
+  if (e.horizon === 'anual') return 0;
+  const d = new Date(e.date);
+  const em = monthIndex(d);
+  const rm = monthIndex(ref);
+  if (e.fixed && e.horizon === 'mensual') return rm >= em ? e.amount : 0;
+  if (e.paymentMethod === 'credito' && e.installments > 1) {
+    const diff = rm - em;
+    return diff >= 0 && diff < e.installments ? e.amount / e.installments : 0;
+  }
+  return rm === em ? e.amount : 0;
+}
+
+export function isFuture(e: Expense, today = new Date()): boolean {
+  return new Date(e.date).getTime() > today.getTime() && !isSameDay(new Date(e.date), today);
+}
+
+// ---------- Month summary ----------
+
+export interface CategoryTotal {
+  category: CategoryId;
+  amount: number;
+}
+
+export interface MonthSummary {
+  income: number;
+  variable: number; // non-fixed spending this month (incl. new installments)
+  fixed: number; // fixed monthly bills + installments from past purchases
+  annualReserve: number; // monthly equivalent of annual bills
+  totalOut: number;
+  free: number;
+  savingsRate: number;
+  projectedSpend: number; // end-of-month projection for variable spend
+  byCategory: CategoryTotal[];
+  byMethod: Record<PaymentMethod, number>;
+  daysElapsed: number;
+  daysTotal: number;
+}
+
+export function monthSummary(state: AppState, view: ViewMode, ref = new Date()): MonthSummary {
+  const ratio = incomeRatio(state);
+  const income = viewIncome(state, view);
+  let variable = 0;
+  let fixed = 0;
+  const cat = new Map<CategoryId, number>();
+  const byMethod: Record<PaymentMethod, number> = { credito: 0, debito: 0, efectivo: 0 };
+
+  for (const e of state.expenses) {
+    const impact = monthImpact(e, ref) * shareFactor(e, view, ratio);
+    if (impact <= 0) continue;
+    const startedBefore = monthIndex(new Date(e.date)) < monthIndex(ref);
+    if (e.fixed || startedBefore) fixed += impact;
+    else variable += impact;
+    cat.set(e.category, (cat.get(e.category) ?? 0) + impact);
+    byMethod[e.paymentMethod] += impact;
+  }
+
+  const annualReserve =
+    state.expenses
+      .filter((e) => e.horizon === 'anual')
+      .reduce((s, e) => s + e.amount * shareFactor(e, view, ratio), 0) / 12;
+
+  const daysTotal = daysInMonth(ref);
+  const daysElapsed = Math.max(1, ref.getDate());
+  const projectedSpend = (variable / daysElapsed) * daysTotal;
+  const totalOut = variable + fixed + annualReserve;
+  const free = income - totalOut;
+
+  return {
+    income,
+    variable,
+    fixed,
+    annualReserve,
+    totalOut,
+    free,
+    savingsRate: income > 0 ? free / income : 0,
+    projectedSpend,
+    byCategory: [...cat.entries()]
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount),
+    byMethod,
+    daysElapsed,
+    daysTotal,
+  };
+}
+
+// ---------- Credit cards ----------
+
+export interface InstallmentStatus {
+  perInstallment: number;
+  paid: number;
+  remaining: number;
+  remainingAmount: number;
+}
+
+/**
+ * A purchase is billed on the first closing date after it, and each installment
+ * is due on the card's due day the following months. Installments whose due date
+ * already passed are considered paid and no longer occupy the limit.
+ */
+export function installmentStatus(e: Expense, card: CreditCard, today = new Date()): InstallmentStatus {
+  const n = Math.max(1, e.installments);
+  const per = e.amount / n;
+  if (e.fixed) {
+    // A recurring subscription occupies one charge of the current cycle.
+    return { perInstallment: e.amount, paid: 0, remaining: 1, remainingAmount: e.amount };
+  }
+  const d = new Date(e.date);
+  let closingYear = d.getFullYear();
+  let closingMonth = d.getMonth();
+  if (d.getDate() > card.closingDay) closingMonth += 1;
+  let paid = 0;
+  for (let k = 0; k < n; k++) {
+    const due = new Date(closingYear, closingMonth + 1 + k, card.dueDay);
+    if (due.getTime() <= today.getTime()) paid++;
+  }
+  const remaining = n - paid;
+  return { perInstallment: per, paid, remaining, remainingAmount: per * remaining };
+}
+
+export interface CardUsageItem {
+  expense: Expense;
+  status: InstallmentStatus;
+}
+
+export interface CardUsage {
+  card: CreditCard;
+  used: number;
+  available: number;
+  pct: number;
+  items: CardUsageItem[];
+  byCategory: CategoryTotal[];
+  nextStatement: number; // sum of the installments due next statement
+}
+
+export function cardUsage(state: AppState, card: CreditCard, today = new Date()): CardUsage {
+  const items: CardUsageItem[] = [];
+  const cat = new Map<CategoryId, number>();
+  let used = 0;
+  let nextStatement = 0;
+  for (const e of state.expenses) {
+    if (e.paymentMethod !== 'credito' || e.cardId !== card.id || isFuture(e, today)) continue;
+    const status = installmentStatus(e, card, today);
+    if (status.remainingAmount <= 0.5) continue;
+    items.push({ expense: e, status });
+    used += status.remainingAmount;
+    nextStatement += status.perInstallment;
+    cat.set(e.category, (cat.get(e.category) ?? 0) + status.remainingAmount);
+  }
+  items.sort((a, b) => b.status.remainingAmount - a.status.remainingAmount);
+  return {
+    card,
+    used,
+    available: Math.max(0, card.limit - used),
+    pct: card.limit > 0 ? used / card.limit : 0,
+    items,
+    byCategory: [...cat.entries()]
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount),
+    nextStatement,
+  };
+}
+
+export function allCardUsage(state: AppState, today = new Date()): CardUsage[] {
+  return state.cards.map((c) => cardUsage(state, c, today));
+}
+
+// ---------- Gastos hormiga ----------
+
+export interface HormigaStats {
+  today: number;
+  month: number;
+  yearProjection: number;
+  count: number;
+  dailyAverage: number;
+  topCategory?: CategoryId;
+}
+
+export function hormigaStats(state: AppState, view: ViewMode, today = new Date()): HormigaStats {
+  const ratio = incomeRatio(state);
+  let todaySum = 0;
+  let month = 0;
+  let count = 0;
+  const cat = new Map<CategoryId, number>();
+  for (const e of state.expenses) {
+    if (!e.isHormiga) continue;
+    const d = new Date(e.date);
+    const value = e.amount * shareFactor(e, view, ratio);
+    if (value <= 0) continue;
+    if (isSameMonth(d, today) && d.getTime() <= today.getTime() + 60_000) {
+      month += value;
+      count++;
+      cat.set(e.category, (cat.get(e.category) ?? 0) + value);
+      if (isSameDay(d, today)) todaySum += value;
+    }
+  }
+  const dailyAverage = month / Math.max(1, today.getDate());
+  const top = [...cat.entries()].sort((a, b) => b[1] - a[1])[0];
+  return {
+    today: todaySum,
+    month,
+    yearProjection: dailyAverage * 365,
+    count,
+    dailyAverage,
+    topCategory: top?.[0],
+  };
+}
+
+// ---------- Goals ----------
+
+export function goalSaved(goal: Goal, view: ViewMode = 'pareja'): number {
+  return goal.contributions
+    .filter((c) => view === 'pareja' || c.partnerId === view)
+    .reduce((s, c) => s + c.amount, 0);
+}
+
+// ---------- Lists ----------
+
+export function expensesForView(state: AppState, view: ViewMode): Expense[] {
+  const ratio = incomeRatio(state);
+  return state.expenses
+    .filter((e) => shareFactor(e, view, ratio) > 0)
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+}
+
+// ---------- Calendar ----------
+
+export interface CalendarEntry {
+  expense: Expense;
+  amount: number; // this view's share
+}
+
+export interface CalendarDay {
+  total: number;
+  items: CalendarEntry[];
+  hasHormiga: boolean;
+}
+
+export interface MonthCalendar {
+  days: Map<number, CalendarDay>;
+  max: number;
+  total: number;
+  activeDays: number;
+  topDay?: number;
+}
+
+/**
+ * Spending per day of a month. Purchases count on the day they happened (full amount,
+ * even in installments). Fixed monthly bills, when included, appear on their day every month.
+ */
+export function monthCalendar(
+  state: AppState,
+  view: ViewMode,
+  year: number,
+  month: number,
+  includeFixed: boolean,
+  today = new Date(),
+): MonthCalendar {
+  const ratio = incomeRatio(state);
+  const days = new Map<number, CalendarDay>();
+  const ref = new Date(year, month, 1);
+  const lastDay = daysInMonth(ref);
+
+  const add = (day: number, expense: Expense) => {
+    const amount = expense.amount * shareFactor(expense, view, ratio);
+    if (amount <= 0) return;
+    const d = days.get(day) ?? { total: 0, items: [], hasHormiga: false };
+    d.total += amount;
+    d.items.push({ expense, amount });
+    d.hasHormiga = d.hasHormiga || expense.isHormiga;
+    days.set(day, d);
+  };
+
+  for (const e of state.expenses) {
+    const d = new Date(e.date);
+    if (e.fixed && e.horizon === 'mensual') {
+      if (!includeFixed || monthIndex(d) > monthIndex(ref)) continue;
+      const day = Math.min(d.getDate(), lastDay);
+      if (new Date(year, month, day).getTime() > today.getTime()) continue;
+      add(day, e);
+      continue;
+    }
+    if (d.getFullYear() !== year || d.getMonth() !== month || isFuture(e, today)) continue;
+    add(d.getDate(), e);
+  }
+
+  let max = 0;
+  let total = 0;
+  let topDay: number | undefined;
+  for (const [day, d] of days) {
+    total += d.total;
+    if (d.total > max) {
+      max = d.total;
+      topDay = day;
+    }
+    d.items.sort((a, b) => b.amount - a.amount);
+  }
+  return { days, max, total, activeDays: days.size, topDay };
+}
