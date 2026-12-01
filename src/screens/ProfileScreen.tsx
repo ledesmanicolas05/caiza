@@ -5,6 +5,7 @@ import { ChevronRight, Fingerprint, RotateCcw } from 'lucide-react-native';
 import { BottomSheet } from '../components/BottomSheet';
 import { PartnerAvatar } from '../components/CategoryIcon';
 import { KaisaAvatar } from '../components/KaisaAvatar';
+import { SyncSection } from '../components/SyncSection';
 import { CardSheen, FieldLabel, PrimaryButton, ScalePress, SectionHeader, Segmented, Surface, Toggle } from '../components/ui';
 import { useAppLock } from '../context/AppLock';
 import { useFinance } from '../context/FinanceContext';
@@ -127,6 +128,8 @@ export function ProfileScreen() {
         })}
 
         <SectionHeader title="Ajustes" />
+        <SyncSection />
+        <View style={{ height: spacing.md }} />
         <View style={[styles.settingRow, { marginBottom: spacing.md }]}>
           <CardSheen />
           <View style={[styles.settingIcon, { backgroundColor: colors.greenSoft }]}>

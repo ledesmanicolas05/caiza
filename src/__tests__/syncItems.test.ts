@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { applyRemote, diffForPush, itemKey, snapshotOf, stateToItems } from '../sync/items';
+import { applyRemote, diffForPush, itemKey, snapshotOf, stateFromRemote, stateToItems } from '../sync/items';
 import type { Goal } from '../types';
 import { at, expense, makeState } from './fixtures';
 
@@ -94,5 +94,18 @@ describe('applyRemote', () => {
     const local = { ...base, viewMode: 'p2' as const };
     const { state } = applyRemote(local, snapshotOf(stateToItems(local)), []);
     expect(state.viewMode).toBe('p2');
+  });
+});
+
+describe('stateFromRemote', () => {
+  it('replaces local records with the household ones and is in sync afterwards', () => {
+    const local = makeState({ expenses: [expense({ id: 'local-only', amount: 1 })], viewMode: 'p2' });
+    const remote = makeState({ expenses: [expense({ id: 'shared', amount: 2 })] });
+    const rows = [...stateToItems(remote).values()];
+    rows.push({ kind: 'expense', id: 'gone', data: {}, deleted: true });
+    const { state, snapshot } = stateFromRemote(local, rows);
+    expect(state.expenses.map((e) => e.id)).toEqual(['shared']);
+    expect(state.viewMode).toBe('p2');
+    expect(diffForPush(state, snapshot)).toEqual([]);
   });
 });

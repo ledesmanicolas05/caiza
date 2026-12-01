@@ -8,6 +8,7 @@ import { SheetsProvider } from '../components/SheetsHost';
 import { ToastProvider } from '../components/Toast';
 import { AppLockProvider } from '../context/AppLock';
 import { FinanceProvider, useFinance } from '../context/FinanceContext';
+import { SyncProvider } from '../sync/SyncProvider';
 import { colors, type } from '../theme';
 
 // Navigation surfaces use the app background instead of the default white/gray.
@@ -35,6 +36,7 @@ export default function RootLayout() {
         <AppLockProvider>
         <FinanceProvider>
           <StatusBar style="light" />
+          <SyncProvider>
           <ToastProvider>
             <SheetsProvider>
               <View style={styles.root}>
@@ -42,6 +44,7 @@ export default function RootLayout() {
               </View>
             </SheetsProvider>
           </ToastProvider>
+          </SyncProvider>
           <LoadingOverlay />
         </FinanceProvider>
         </AppLockProvider>

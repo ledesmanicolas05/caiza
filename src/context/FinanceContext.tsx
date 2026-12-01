@@ -18,6 +18,8 @@ const LOAD_MESSAGES: Record<FailReason, string> = {
 
 type Action =
   | { type: 'hydrate'; state: AppState }
+  /** Data from the other phone (sync): keeps this device's view mode. */
+  | { type: 'replaceData'; state: AppState }
   | { type: 'reset' }
   | { type: 'setView'; view: ViewMode }
   | { type: 'upsertExpense'; expense: Expense }
@@ -43,6 +45,8 @@ function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'hydrate':
       return action.state;
+    case 'replaceData':
+      return { ...action.state, viewMode: state.viewMode };
     case 'reset':
       return createSampleData();
     case 'setView':
@@ -98,6 +102,7 @@ export interface FinanceActions {
   deleteGoal: (id: string) => void;
   addContribution: (goalId: string, contribution: Contribution) => void;
   resetSample: () => void;
+  replaceData: (state: AppState) => void;
 }
 
 interface FinanceContextValue extends FinanceActions {
@@ -161,6 +166,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       deleteGoal: (id) => dispatch({ type: 'deleteGoal', id }),
       addContribution: (goalId, contribution) => dispatch({ type: 'addContribution', goalId, contribution }),
       resetSample: () => dispatch({ type: 'reset' }),
+      replaceData: (next) => dispatch({ type: 'replaceData', state: next }),
     }),
     [],
   );

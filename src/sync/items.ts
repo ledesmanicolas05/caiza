@@ -132,3 +132,16 @@ export function applyRemote(
   }
   return { state: rebuilt, snapshot: next };
 }
+
+/**
+ * Replaces all local records with the household's (used when joining an existing household).
+ * Device-only settings survive; the returned snapshot marks everything as in sync.
+ */
+export function stateFromRemote(base: AppState, rows: SyncItem[]): { state: AppState; snapshot: Snapshot } {
+  const items = new Map<string, SyncItem>();
+  for (const row of rows) {
+    if (!row.deleted) items.set(itemKey(row.kind, row.id), row);
+  }
+  const state = itemsToState(base, items);
+  return { state, snapshot: snapshotOf(stateToItems(state)) };
+}
